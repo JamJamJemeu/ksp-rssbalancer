@@ -76,8 +76,6 @@
 <text x="130" y="855" font-size="14" font-weight="bold" text-anchor="middle" fill="#8FA096" style="font-family:'DejaVu Sans Mono',Consolas,'Courier New',monospace">Buran on blocks</text>
 <rect x="250" y="828" width="180" height="44" rx="4" fill="#1A1C1D" stroke="#4A4C4E" stroke-width="1.5" stroke-dasharray="4 3"/>
 <text x="340" y="855" font-size="14" font-weight="bold" text-anchor="middle" fill="#8FA096" style="font-family:'DejaVu Sans Mono',Consolas,'Courier New',monospace">Δv calibration</text>
-<rect x="460" y="828" width="180" height="44" rx="4" fill="#1A1C1D" stroke="#4A4C4E" stroke-width="1.5" stroke-dasharray="4 3"/>
-<text x="550" y="855" font-size="14" font-weight="bold" text-anchor="middle" fill="#8FA096" style="font-family:'DejaVu Sans Mono',Consolas,'Courier New',monospace">Log cleanup</text>
 <circle cx="52" cy="900" r="9" fill="#2C2E30"/><circle cx="52" cy="900" r="6" fill="#5FD37A"/><text x="68" y="904" font-size="12" fill="#E6F2ED" style="font-family:'Segoe UI',Arial,sans-serif">DONE</text>
 <circle cx="192" cy="900" r="9" fill="#2C2E30"/><circle cx="192" cy="900" r="6" fill="#FFAD21"/><text x="208" y="904" font-size="12" fill="#E6F2ED" style="font-family:'Segoe UI',Arial,sans-serif">BASELINE</text>
 <circle cx="362" cy="900" r="9" fill="#2C2E30"/><circle cx="362" cy="900" r="6" fill="#FF5A36"/><text x="378" y="904" font-size="12" fill="#E6F2ED" style="font-family:'Segoe UI',Arial,sans-serif">CURRENT</text>

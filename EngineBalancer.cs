@@ -809,6 +809,7 @@ namespace RSSBalancer
                 GUILayout.EndHorizontal();
             }
             GUILayout.Space(4f);
+            if (HighLogic.LoadedSceneIsEditor) DrawStagingCheck();
 
             if (rocketSelName == BuiltinNames[0]) DrawSoyuzTab();
             else if (rocketSelName == BuiltinNames[1]) DrawEnergiaTab();
@@ -829,9 +830,50 @@ namespace RSSBalancer
             return true;
         }
 
+        // ---- sprawdzenie stagingu (tylko odczyt – niczego nie przestawia)
+        private List<RocketTemplates.CheckLine> stagingCheck;
+        private static GUIStyle checkStyle;
+        private static readonly string[] CheckColor = { "#5FD37A", "#FFAD21", "#FF5A36", "#9AA8A0" };
+
+        /// <summary>Wzorzec ze stagingiem dla wybranej rakiety: wbudowane (Sojuz, Proton) mają swój wpis w cfg z builtin = numer.</summary>
+        private RocketTemplates.RocketDef SelectedDefForStaging()
+        {
+            for (int b = 0; b < BuiltinNames.Length; b++)
+                if (rocketSelName == BuiltinNames[b]) return RocketTemplates.Defs.Find(x => x.builtin == b);
+            return RocketTemplates.Defs.Find(x => x.name == rocketSelName && x.builtin < 0);
+        }
+
+        private void DrawStagingCheck()
+        {
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Sprawdź staging", GUILayout.Width(140f)))
+            {
+                Refresh();
+                RocketTemplates.RocketDef d = SelectedDefForStaging();
+                stagingCheck = d == null
+                    ? new List<RocketTemplates.CheckLine> { new RocketTemplates.CheckLine(3, "Brak zasad stagingu dla „" + rocketSelName + "” w PluginData\\Rakiety") }
+                    : RocketTemplates.CheckStaging(d, groups, GetParts());
+            }
+            if (stagingCheck != null && GUILayout.Button("Ukryj", GUILayout.Width(60f))) stagingCheck = null;
+            GUILayout.Label(stagingCheck == null ? "porównuje kolejność stage'y z oryginałem (niczego nie zmienia)" : "");
+            GUILayout.EndHorizontal();
+            if (stagingCheck == null) return;
+            if (checkStyle == null) checkStyle = new GUIStyle(GUI.skin.label) { richText = true, wordWrap = true };
+            GUILayout.BeginVertical("box");
+            int worst = 0;
+            foreach (RocketTemplates.CheckLine l in stagingCheck)
+            {
+                if (l.level < 3) worst = Math.Max(worst, l.level);
+                GUILayout.Label("<color=" + CheckColor[l.level] + ">●</color> " + l.text, checkStyle);
+            }
+            GUILayout.Label("<color=" + CheckColor[worst] + ">" + (worst == 0 ? "Staging zgodny z oryginałem." : worst == 1 ? "Staging działa, ale różni się od oryginału." : "Staging trzeba poprawić przed startem.") + "</color>", checkStyle);
+            GUILayout.EndVertical();
+        }
+
         private void SelectRocket(string name)
         {
             rocketSelName = name;
+            stagingCheck = null;
             rocketListOpen = false;
             rFFor = null;
             status = null;

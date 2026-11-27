@@ -381,20 +381,8 @@ namespace RSSBalancer
             if (last < 0) { pl.error = "Żaden stopień wzorca nie bierze udziału w starcie."; return pl; }
             pl.lastStage = last;
 
-            // wieża SAS: silnik na paliwo stałe o nazwie pasującej do lesRx; owiewka: ModuleProceduralFairing albo część „fairing”
-            int les = -1, fair = -1;
-            if (parts != null)
-                foreach (Part p in parts)
-                {
-                    if (p == null || p.partInfo == null) continue;
-                    string nm = p.partInfo.name + " " + p.partInfo.title;
-                    if (p.inverseStage < last) continue;
-                    bool engine = p.FindModuleImplementing<ModuleEngines>() != null;   // silnik wieży (paliwo stałe, PBAN…)
-                    if (engine && d.lesRx.IsMatch(nm)) les = Math.Max(les, p.inverseStage);
-                    bool fairMod = p.FindModuleImplementing<ModuleProceduralFairing>() != null;
-                    bool sep = p.FindModuleImplementing<ModuleDecouple>() != null || p.FindModuleImplementing<ModuleAnchoredDecoupler>() != null || p.FindModuleImplementing<ModuleJettison>() != null;
-                    if (fairMod || (sep && d.fairingRx.IsMatch(nm))) fair = Math.Max(fair, p.inverseStage);
-                }
+            int les, fair;
+            FindLesFairing(d, parts, last, out les, out fair);
             if (d.les.Length > 0)
             {
                 if (les >= 0) { string w; string e = Ev(d.les, les, out w); if (e != null) { ev.Add(e); pl.lines.Add("wieża SAS (stage " + les + ") " + w); } }
@@ -440,6 +428,167 @@ namespace RSSBalancer
             pl.events = string.Join(" ", uniq.ToArray());
             pl.ok = true;
             return pl;
+        }
+
+        /// <summary>Wieża SAS: silnik o nazwie pasującej do lesRx; owiewka: ModuleProceduralFairing albo część „fairing” z odłączaczem.
+        /// Szukane tylko w stage'ach ≥ last (rakieta, nie statek). -1 = brak.</summary>
+        private static void FindLesFairing(RocketDef d, List<Part> parts, int last, out int les, out int fair)
+        {
+            les = -1; fair = -1;
+            if (parts == null) return;
+            foreach (Part p in parts)
+            {
+                if (p == null || p.partInfo == null) continue;
+                string nm = p.partInfo.name + " " + p.partInfo.title;
+                if (p.inverseStage < last) continue;
+                bool engine = p.FindModuleImplementing<ModuleEngines>() != null;   // silnik wieży (paliwo stałe, PBAN…)
+                if (engine && d.lesRx.IsMatch(nm)) les = Math.Max(les, p.inverseStage);
+                bool fairMod = p.FindModuleImplementing<ModuleProceduralFairing>() != null;
+                bool sep = p.FindModuleImplementing<ModuleDecouple>() != null || p.FindModuleImplementing<ModuleAnchoredDecoupler>() != null || p.FindModuleImplementing<ModuleJettison>() != null;
+                if (fairMod || (sep && d.fairingRx.IsMatch(nm))) fair = Math.Max(fair, p.inverseStage);
+            }
+        }
+
+        /// <summary>Czas zdarzenia „114” → 114 s; wysokość („a60”) albo puste → -1.</summary>
+        private static double SpecTime(string spec)
+        {
+            spec = (spec ?? "").Trim();
+            double v;
+            if (spec.Length == 0 || char.IsLetter(spec[0])) return -1;
+            return double.TryParse(spec.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : -1;
+        }
+
+        // ------------------------------------------------------------------ sprawdzenie stagingu (VAB)
+
+        /// <summary>Jedna linia wyniku: 0 = dobrze, 1 = uwaga, 2 = błąd, 3 = informacja.</summary>
+        public class CheckLine
+        {
+            public int level;
+            public string text;
+            public CheckLine(int l, string t) { level = l; text = t; }
+        }
+
+        /// <summary>Odłączacz, który naprawdę zadziała przy stage'u: z ikoną w stagingu (np. ok.tft ma staging wyłączony – nie odpada).</summary>
+        private static bool IsSeparator(Part p)
+        {
+            if (!p.stagingOn) return false;
+            ModuleDecouplerBase m = p.FindModuleImplementing<ModuleDecouplerBase>();
+            if (m != null) return m.stagingEnabled;
+            ModuleAnchoredDecoupler a = p.FindModuleImplementing<ModuleAnchoredDecoupler>();
+            return a != null && a.stagingEnabled;
+        }
+
+        /// <summary>
+        /// Porównuje obecny staging rakiety z zasadami wzorca. Nic nie zmienia. Korzysta z tego samego rozpoznania stopni
+        /// (Identify) i szukania wieży/owiewki co plan stagingu programu startu, więc wynik zgadza się z tym, co zrobi program.
+        /// hotByMod = gorące rozdzielenie robi mod sam (Sojuz: Blok I przez FlightFeatures), nawet bez hotStaging w cfg.
+        /// </summary>
+        public static List<CheckLine> CheckStaging(RocketDef d, List<EngineGroup> groups, List<Part> parts)
+        {
+            List<CheckLine> r = new List<CheckLine>();
+            Found[] st = new Found[d.stages.Count];
+            string err = Identify(d, groups, st);
+            if (err != null) { r.Add(new CheckLine(2, err)); return r; }
+
+            int launch = int.MinValue;
+            foreach (EngineGroup g in groups) if (ProtonTemplate.IsLiquid(g)) launch = Math.Max(launch, g.ignition);
+
+            // --- stopnie: kolejność zapłonów i odrzutów
+            int last = -1, prev = -1, boosterIdx = -1;
+            for (int i = 0; i < st.Length; i++)
+            {
+                if (st[i] == null) { if (d.stages[i].optional) r.Add(new CheckLine(3, d.stages[i].name + ": brak w rakiecie (stopień opcjonalny)")); continue; }
+                StageDef s = d.stages[i];
+                EngineGroup g = st[i].g;
+                if (s.ascent) last = g.jettison >= 0 && g.jettison < g.ignition ? g.jettison + 1 : g.ignition;
+                if (g.BurnTimeNow <= 0 && s.ascent)
+                    r.Add(new CheckLine(2, s.name + " (stage " + g.ignition + "): silniki nie mają paliwa – sprawdź zbiorniki i odłączacze tej grupy"));
+
+                if (s.IsBooster) boosterIdx = i;
+                else if (s.IsCore && boosterIdx >= 0)
+                {
+                    EngineGroup b = st[boosterIdx].g;
+                    r.Add(new CheckLine(0, d.stages[boosterIdx].name + " odpadają przed rdzeniem: stage " + b.jettison + ", rdzeń stage " + g.jettison));
+                }
+                else if (!s.IsBooster && !s.IsCore && prev >= 0 && s.ascent)
+                {
+                    EngineGroup pg = st[prev].g;
+                    string pn = d.stages[prev].name;
+                    bool hot = s.hot > 0 || (d.builtin == 0 && i == st.Length - 1);
+                    int I = g.ignition, J = pg.jettison;
+                    if (J < 0)
+                        r.Add(new CheckLine(1, pn + " nie ma odłączacza – zostanie z " + s.name + " do końca"));
+                    else if (I == J)
+                        r.Add(new CheckLine(0, s.name + ": zapłon w tym samym stage'u co odrzut „" + pn + "” (stage " + I + ")" + (hot ? " – gorące rozdzielenie zrobi mod" : "")));
+                    else if (I > J)
+                        r.Add(new CheckLine(hot ? 0 : 1, s.name + ": zapłon w stage'u " + I + ", przed odrzutem „" + pn + "” (stage " + J + ")" +
+                            (hot ? " – gorące rozdzielenie jak w oryginale" : " – w oryginale zapłon był dopiero przy odrzucie")));
+                    else if (hot)
+                        r.Add(new CheckLine(1, s.name + ": najpierw odrzut „" + pn + "” (stage " + J + "), zapłon dopiero w stage'u " + I +
+                            " – gorące rozdzielenie nie zadziała (rakieta poleci, ale z przerwą jak przy zwykłym rozdzieleniu). Przenieś silniki „" + s.name + "” do stage'u " + J + " albo wyżej"));
+                    else
+                        r.Add(new CheckLine(J - I > 1 ? 3 : 0, s.name + ": odrzut „" + pn + "” w stage'u " + J + ", zapłon w stage'u " + I +
+                            (J - I > 1 ? " – między nimi " + (J - I - 1) + " inne stage'e (np. silniczki osiadania paliwa)" : "")));
+                }
+                if (s.IsBooster || s.IsCore || prev < 0 || s.ascent) prev = i;
+            }
+            if (last < 0) { r.Add(new CheckLine(2, "Żaden stopień wzorca nie bierze udziału w starcie.")); return r; }
+
+            // --- kleszcze startowe
+            if (parts != null)
+            {
+                int clamp = int.MinValue;
+                foreach (Part p in parts) if (p != null && p.FindModuleImplementing<LaunchClamp>() != null) clamp = Math.Max(clamp, p.inverseStage);
+                if (clamp == int.MinValue) r.Add(new CheckLine(3, "Brak kleszczy startowych"));
+                else if (clamp > launch) r.Add(new CheckLine(1, "Kleszcze puszczają w stage'u " + clamp + ", przed zapłonem silników startowych (stage " + launch + ") – rakieta stoi chwilę bez ciągu i bez trzymania. Przenieś kleszcze do stage'u " + launch + " albo niżej"));
+                else if (clamp == launch || clamp == launch - 1) r.Add(new CheckLine(0, "Kleszcze puszczają " + (clamp == launch ? "razem z zapłonem" : "zaraz po zapłonie") + " (stage " + clamp + ")"));
+                else r.Add(new CheckLine(1, "Kleszcze puszczają dopiero w stage'u " + clamp + " – silniki startowe pracują od stage'u " + launch));
+            }
+
+            // --- wieża SAS i owiewka
+            int les, fair;
+            FindLesFairing(d, parts, last, out les, out fair);
+            double tLes = SpecTime(d.les), tFair = SpecTime(d.fairing);
+            if (d.les.Length > 0 && les < 0) r.Add(new CheckLine(3, "Wieża SAS: nie ma jej w rakiecie"));
+            if (d.fairing.Length > 0 && fair < 0) r.Add(new CheckLine(3, "Owiewka: nie znaleziono nad stage'em " + last));
+            if (les >= 0 && fair >= 0 && tLes > 0 && tFair > 0)
+            {
+                string tl = "T+" + tLes.ToString("0.#", CultureInfo.InvariantCulture) + " s", tf = "T+" + tFair.ToString("0.#", CultureInfo.InvariantCulture) + " s";
+                if (Math.Abs(tLes - tFair) < 0.5)
+                    r.Add(new CheckLine(0, "Wieża SAS i owiewka (stage " + les + (les == fair ? "" : " / " + fair) + ") – w oryginale razem " + tl));
+                else if (les == fair)
+                    r.Add(new CheckLine(1, "Wieża SAS i owiewka w jednym stage'u (" + les + ") – obie odpadną " + (tLes < tFair ? tl : tf) +
+                        ". W oryginale wieża " + tl + ", owiewka " + tf + ". Przenieś " + (tLes < tFair ? "wieżę" : "owiewkę") + " do osobnego stage'u nad drugą"));
+                else if ((les > fair) == (tLes < tFair))
+                    r.Add(new CheckLine(0, "Wieża SAS (stage " + les + ") " + tl + ", owiewka (stage " + fair + ") " + tf + " – kolejność jak w oryginale"));
+                else
+                    r.Add(new CheckLine(2, "Wieża SAS (stage " + les + ") i owiewka (stage " + fair + ") w odwrotnej kolejności – w oryginale " +
+                        (tLes < tFair ? "wieża " + tl + " przed owiewką " + tf : "owiewka " + tf + " przed wieżą " + tl)));
+            }
+
+            // --- oddzielenie statku (stage last-1)
+            int sepStage = last - 1;
+            if (sepStage < 0) r.Add(new CheckLine(3, "Nad ostatnim stopniem nie ma statku do oddzielenia"));
+            else if (parts != null)
+            {
+                List<string> seps = new List<string>(), eng = new List<string>();
+                foreach (Part p in parts)
+                {
+                    if (p == null || p.partInfo == null || p.inverseStage != sepStage) continue;
+                    if (IsSeparator(p)) { if (!seps.Contains(p.partInfo.title)) seps.Add(p.partInfo.title); }
+                    else if (p.FindModuleImplementing<ModuleEngines>() != null && !eng.Contains(p.partInfo.title)) eng.Add(p.partInfo.title);
+                }
+                if (seps.Count == 0)
+                    r.Add(new CheckLine(1, "Stage " + sepStage + " (oddzielenie statku) nie ma aktywnego odłączacza – program nie oddzieli statku od ostatniego stopnia"));
+                else if (seps.Count > 1)
+                    r.Add(new CheckLine(1, "Stage " + sepStage + " (oddzielenie statku) odłącza kilka różnych części: " + string.Join(", ", seps.ToArray()) + " – sprawdź, czy nie odpadnie część statku"));
+                else
+                    r.Add(new CheckLine(0, "Oddzielenie statku: stage " + sepStage + " (" + seps[0] + ")"));
+                if (eng.Count > 0)
+                    r.Add(new CheckLine(3, "Przy oddzieleniu statku (stage " + sepStage + ") odpalą się też: " + string.Join(", ", eng.ToArray())));
+            }
+            r.Add(new CheckLine(3, "Ostatni stage rakiety: " + last + " – program startu odpala stage'e do " + last + ", niższe to statek"));
+            return r;
         }
 
         /// <summary>Najlepiej pasujący wzorzec (także wbudowane – Sojuz, Proton) albo null.</summary>
