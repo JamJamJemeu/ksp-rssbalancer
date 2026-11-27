@@ -2019,6 +2019,34 @@ namespace RSSBalancer
                             foreach (Part p in g.parts)
                                 if (p != null) foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>()) e.thrustPercentage = pct;
                     }
+                    else if (key == "decouple")
+                    {
+                        // 1.54.0: odłączenie wybranych części bez stage'a (osłona termiczna Sojuza: stage 0 odpaliłby też
+                        // silniki miękkiego lądowania, które moduł RNLandingEngine sam zapala 5 m nad ziemią)
+                        System.Text.RegularExpressions.Regex rx = new System.Text.RegularExpressions.Regex(val, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        int cnt = 0;
+                        foreach (Part p in vessel.parts.ToArray())
+                            if (p != null && p.partInfo != null && rx.IsMatch(p.partInfo.name) &&
+                                (p.FindModuleImplementing<ModuleDecouple>() != null || p.FindModuleImplementing<ModuleAnchoredDecoupler>() != null))
+                            { EngineGroups.Decouple(p); cnt++; }
+                        FlightLogger.Event("Program lotu: odłączenie „" + val + "” – " + cnt + " części");
+                        if (cnt == 0) LastMessage += "\nBrak części do odłączenia: „" + val + "”.";
+                    }
+                    else if (key == "descentMode")
+                    {
+                        // tryb zniżania kapsuły RN (RNDescentMode): przesunięty środek masy = nośność jak w prawdziwym Sojuzie
+                        bool want = val == "on" || val == "true" || val == "1";
+                        int cnt = 0;
+                        foreach (Part p in vessel.parts)
+                            foreach (PartModule m in p.Modules)
+                            {
+                                if (m.moduleName != "RNDescentMode") continue;
+                                BaseField f = m.Fields["IsDescentMode"];
+                                bool now = f != null && f.GetValue(m) is bool && (bool)f.GetValue(m);
+                                if (now != want && m.Events["ToggleMode"] != null) { m.Events["ToggleMode"].Invoke(); cnt++; }
+                            }
+                        FlightLogger.Event("Program lotu: tryb zniżania kapsuły " + (want ? "włączony" : "wyłączony") + (cnt == 0 ? " (bez zmiany)" : ""));
+                    }
                     else if (key == "stage")
                     {
                         int k = (int)Num(val, 1);
