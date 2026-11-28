@@ -1153,7 +1153,7 @@ namespace RSSBalancer
             if (hudBig == null)
             {
                 hudBig = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-                hudSmall = new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                hudSmall = new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.UpperCenter, wordWrap = true };
                 hudShadowBig = new GUIStyle(hudBig); hudShadowBig.normal.textColor = Color.black;
                 hudShadowSmall = new GUIStyle(hudSmall); hudShadowSmall.normal.textColor = Color.black;
             }
@@ -1164,9 +1164,11 @@ namespace RSSBalancer
                 string bigM = burning ? "IMPULS" : !double.IsNaN(tb) && tb > 0 ? "IMPULS ZA " + KSPUtil.PrintTimeCompact(tb, false) : "MANEWR";
                 string smallM = ManeuverInfo + " · orbita " + (vessel.orbit.PeA / 1000).ToString("F0", Inv) + "×" + (vessel.orbit.ApA / 1000).ToString("F0", Inv) + " km, " + vessel.orbit.inclination.ToString("F1", Inv) + "° → cel " +
                                 mPe.ToString("F0", Inv) + "×" + mAp.ToString("F0", Inv) + " km, " + mInc.ToString("F1", Inv) + "°";
-                float wm = 1100, xm = (Screen.width - wm) / 2, ym = Screen.height * 0.11f;
+                // 1.55.1: szerokość ≤ ekranu, opis zawijany w dół (wcześniej długi opis – np. nazwa statku przy odejściu – zawijał się
+                // w pole 26 px wyśrodkowane w pionie i wchodził na duży napis / wychodził poza ekran)
+                float wm = Math.Min(1100f, Screen.width - 40f), xm = (Screen.width - wm) / 2, ym = Screen.height * 0.11f;
                 HudText(new Rect(xm, ym, wm, 50), bigM, hudBig, hudShadowBig, burning ? Color.yellow : Color.white);
-                HudText(new Rect(xm, ym + 46, wm, 26), smallM, hudSmall, hudShadowSmall, Color.white);
+                HudText(new Rect(xm, ym + 50, wm, hudSmall.CalcHeight(new GUIContent(smallM), wm) + 4), smallM, hudSmall, hudShadowSmall, Color.white);
                 return;
             }
             if (!siteSet) return;
@@ -1190,9 +1192,9 @@ namespace RSSBalancer
             else if (!double.IsNaN(planUT) && planUT > Planetarium.GetUniversalTime())
                 small += " · impuls za " + KSPUtil.PrintTimeCompact(planUT - Planetarium.GetUniversalTime(), false);
             if (StallLevel > 0 && !vessel.Landed) { small += StallLevel == 2 ? " · PRZECIĄGNIĘCIE" : " · blisko przeciągnięcia"; }
-            float w = 900, x = (Screen.width - w) / 2, y = Screen.height * 0.11f;
+            float w = Math.Min(900f, Screen.width - 40f), x = (Screen.width - w) / 2, y = Screen.height * 0.11f;
             HudText(new Rect(x, y, w, 50), big, hudBig, hudShadowBig, col);
-            HudText(new Rect(x, y + 46, w, 26), small, hudSmall, hudShadowSmall, Color.white);
+            HudText(new Rect(x, y + 50, w, hudSmall.CalcHeight(new GUIContent(small), w) + 4), small, hudSmall, hudShadowSmall, Color.white);
         }
 
         private void OnDestroy() { if (Instance == this) Instance = null; EndSeparation(); RestoreWarpLimits(); ReleaseAttitude(); if (steerVessel != null) steerVessel.OnFlyByWire -= SteerFbw; }
