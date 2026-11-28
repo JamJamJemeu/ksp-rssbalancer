@@ -78,6 +78,7 @@ namespace RSSBalancer
             A("Spotkanie", "rdv.windowDays", "30", "doby", "jak daleko szukać okna startowego");
             A("Spotkanie", "rdv.check", "1", "", "1 = przed oknem startowym bilans Δv: czy rakieta doleci do celu i czy statkowi starczy na powrót");
             A("Spotkanie", "rdv.ascentNeedK", "0.87", "", "szacunek Δv na wynoszenie × tyle (szacunek jest ostrożny: Sojuz 25.11 zużył 8310 z szacowanych 9535 m/s)");
+            A("Spotkanie", "rdv.planeMaxDv", "150", "m/s", "korekta płaszczyzny droższa niż tyle – program staje (zamiast spalić paliwo); 0 = bez limitu");
             A("Spotkanie", "rdv.dvMargin", "60", "m/s", "bilans: zapas na korektę płaszczyzny, zbliżanie i dokowanie (ponad manewry z planu)");
             A("Spotkanie", "rdv.returnPeKm", "30", "km", "bilans: powrót = impuls z orbity celu na perygeum tej wysokości");
             A("Spotkanie", "rdv.returnDv", "0", "m/s", "bilans: Δv na powrót podane wprost (> 0 zastępuje rdv.returnPeKm)");

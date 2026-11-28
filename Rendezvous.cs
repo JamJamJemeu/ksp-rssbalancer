@@ -224,7 +224,12 @@ namespace RSSBalancer
                     double Lc = 0.5 * (lo + hi);
                     Vector3d ps = inert(padLat, padLon, Lc);
                     double uSite = Math.Atan2(Vector3d.Dot(ps, m90), Vector3d.Dot(ps, node));
-                    if (uSite > -Math.PI / 2 && uSite < Math.PI / 2) cands.Add(Lc);      // wyrzutnia po stronie wstępującej – start na NE
+                    // 1.55.1: także PUNKT WSTAWIENIA po stronie wstępującej płaszczyzny celu (lecimy na północ). Lot 28.11 19:48:
+                    // punkt wstawienia (szer. 51,0°) tuż pod wierzchołkiem orbity 51,6° – przyjęty korzeń, w którym leżał on na
+                    // ZSTĘPUJĄCEJ części orbity celu: ta sama inklinacja, ale węzeł o ~23° dalej → 17,8° różnicy płaszczyzn.
+                    Vector3d pI = inert(insLat, insLon, Lc + RdvAscT);
+                    double uIns = Math.Atan2(Vector3d.Dot(pI, m90), Vector3d.Dot(pI, node));
+                    if (uSite > -Math.PI / 2 && uSite < Math.PI / 2 && uIns > -Math.PI / 2 && uIns < Math.PI / 2) cands.Add(Lc);      // start na NE
                 }
                 prev = cur;
             }

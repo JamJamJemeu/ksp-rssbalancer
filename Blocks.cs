@@ -92,8 +92,14 @@ namespace RSSBalancer
                     Orbit me = vessel.orbit, to = rdvTarget.orbit; double now = Planetarium.GetUniversalTime();
                     double relInc = Vector3d.Angle(Vector3d.Cross(RelPos(me, now), RelVel(me, now)), Vector3d.Cross(RelPos(to, now), RelVel(to, now)));
                     double min = StepNum(n, "minDeg", RdvPlaneMin);
+                    // 1.55.1 (lot 28.11 19:48: zły korzeń okna startowego → 17,8° → korekta 2370 m/s spaliła całe ОДУ):
+                    // korekta droższa niż maxDv [m/s] (krok albo rdv.planeMaxDv) – STOP zamiast palenia paliwa do zera
+                    double maxDv = StepNum(n, "maxDv", Tun.D("rdv.planeMaxDv"));
+                    double dvPl = 2 * me.getOrbitalVelocityAtUT(now).magnitude * Math.Sin(relInc * Math.PI / 360);
                     if (relInc <= min) BlkDone("różnica płaszczyzn " + relInc.ToString("F3", Inv) + "° ≤ " + min.ToString("F2", Inv) + "° – bez korekty (wyrówna MechJeb)");
-                    else RdvLog("różnica płaszczyzn " + relInc.ToString("F3", Inv) + "° – korekta w węźle");
+                    else if (maxDv > 0 && dvPl > maxDv)
+                        BlkFail("różnica płaszczyzn " + relInc.ToString("F2", Inv) + "° – korekta ≈" + dvPl.ToString("F0", Inv) + " m/s > limit " + maxDv.ToString("F0", Inv) + " m/s (rdv.planeMaxDv); start poza płaszczyzną celu");
+                    else RdvLog("różnica płaszczyzn " + relInc.ToString("F3", Inv) + "° – korekta w węźle (≈" + dvPl.ToString("F0", Inv) + " m/s)");
                     return true;
                 }
                 case "phasingplan":
