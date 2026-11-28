@@ -161,7 +161,7 @@ namespace RSSBalancer
             Lamp(160, 174, has, false, L("ПРОГНОЗ", "PROGNOZA"));
             Lamp(298, 174, !has, true, L("БЕЗ ПРОГНОЗА", "BEZ PROGNOZY"));      // bursztyn ciągły: czekamy na warunek bez przewidywanego czasu
             Lamp(22, 198, warp, false, L("УСКОРЕНИЕ", "PRZYSPIESZENIE"));
-            Lamp(160, 198, run.ManeuverActive || run.SeparationActive, false, L("МАНЁВР", "MANEWR"));
+            Lamp(160, 198, run.ManeuverActive || run.SeparationActive || run.RdvCountdown || run.BlockBurning || run.RendezvousBurning, false, L("МАНЁВР", "MANEWR"));
             Lamp(298, 198, run.LaunchHold && blink, true, L("ОКНО ПУСКА", "OKNO STARTU"));   // miga: czekamy na okno startowe
 
             // taśma: krok, warunek, powód
@@ -183,6 +183,7 @@ namespace RSSBalancer
         private static string Reason(FlightProgramRunner run, bool has, FlightProgramRunner.CdKind kind)
         {
             string w = run.CurrentWhen.ToLowerInvariant();
+            if (kind == FlightProgramRunner.CdKind.Maneuver && run.RdvCountdown) return run.RendezvousInfo;
             if (kind == FlightProgramRunner.CdKind.Maneuver || run.ManeuverActive) return run.ManeuverInfo;
             if (w.Contains("deorbitin") && !string.IsNullOrEmpty(run.PlanInfo)) return (Ru ? "ПЛАН: " : "PLAN: ") + run.PlanInfo;
             if (!has && !string.IsNullOrEmpty(run.LastMessage)) return run.LastMessage.Replace("\n", " · ");

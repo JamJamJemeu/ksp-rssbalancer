@@ -1363,10 +1363,24 @@ namespace RSSBalancer
             if (!double.IsNaN(met) && op.StartsWith(">") && vessel.missionTime < met && vessel.situation != Vessel.Situations.PRELAUNCH)
             { ut = now + (met - vessel.missionTime); kind = CdKind.Met; return true; }
             string name; double ev = NextFlightEvent(out name);
+            // 1.55.1: impulsy klocków spotkania (phasingPlan → apsisBurn, transferBurn, planeBurn, matchVelocity) i starego
+            // „rendezvous” też na pulpicie – tylko do wyświetlania (osłona warpu dalej korzysta z samego NextFlightEvent)
+            double rb = PendingRdvBurnUT();
+            if (!double.IsNaN(rb) && (double.IsNaN(ev) || rb < ev)) { ut = rb; kind = CdKind.Maneuver; RdvCountdown = true; return true; }
+            RdvCountdown = false;
             if (double.IsNaN(ev)) return false;
             ut = ev;
             kind = name.StartsWith("okno") ? CdKind.Launch : name.StartsWith("impuls hamujący") ? CdKind.Deorbit : name.StartsWith("impuls manewru") ? CdKind.Maneuver : CdKind.Atmosphere;
             return true;
+        }
+        /// <summary>Pulpit liczy do impulsu spotkania (opis w RendezvousInfo zamiast ManeuverInfo).</summary>
+        public bool RdvCountdown { get; private set; }
+        private double PendingRdvBurnUT()
+        {
+            double now = Planetarium.GetUniversalTime();
+            if (blk != null && blk.st == 0 && !double.IsNaN(blk.ut) && blk.ut > now) return blk.ut;
+            if (rdv != RDV.None && rdv != RDV.Done && rdv != RDV.Failed && !IsBurnRdv(rdv) && !double.IsNaN(rdvBurnUT) && rdvBurnUT > now) return rdvBurnUT;
+            return double.NaN;
         }
         public string CurrentWhen { get { return Active ? (Running.steps[Current].node.GetValue("when") ?? "always") : ""; } }
         public bool LaunchHold { get { return !double.IsNaN(launchHoldUT); } }
