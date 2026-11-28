@@ -28,6 +28,7 @@ namespace RSSBalancer
     ///           stage = 1                        // ile razy wcisnąć spację
     ///           stageTo = 2                      // stage'uj, dopóki obecny stage > 2
     ///           mechjebPreset = nazwa            // preset z zakładki MechJeb
+    ///           mechjebInc = target | <°>        // nachylenie PVG MechJeba (po mechjebPreset), target = cel z wyrzutni
     ///           mechjebAscent = on / off         // włącz / wyłącz Ascent Guidance MechJeba
     ///           autoOrbit = auto auto [dopasuj]  // dowolna rakieta na orbitę: analiza stopni, PVG MechJeba, domknięcie orbity
     ///                                            // (wys. km / nachylenie °, „auto” = niska orbita / szerokość startu; „dopasuj” – ignorowane, program nie zmienia rakiety)
@@ -2068,6 +2069,24 @@ namespace RSSBalancer
                         MechJebPresets.Preset pr = MechJebPresets.Presets.Find(x => x.name == val);
                         LastMessage += "\n" + (pr != null ? MechJebPresets.Apply(pr) : "Brak presetu MechJeba „" + val + "”.");
                     }
+                    else if (key == "mechjebInc")
+                    {
+                        // 1.55: „mechjebInc = target | <°>” – nachylenie PVG MechJeba (po mechjebPreset): z celu wybranego na wyrzutni
+                        double inc = double.NaN;
+                        if (val.Trim().ToLowerInvariant() == "target")
+                        { if (rdvTarget != null && rdvTarget.state != Vessel.State.DEAD) inc = rdvTarget.orbit.inclination; }
+                        else inc = Num(val, double.NaN);
+                        if (double.IsNaN(inc)) LastMessage += "\nmechjebInc: brak celu / zła liczba „" + val + "”.";
+                        else
+                        {
+                            int ok = 0; string err;
+                            foreach (Part p in vessel.parts) foreach (PartModule pm in p.Modules)
+                                if (pm.GetType().Name == "MechJebCore")
+                                { object mod = Module(pm, "MechJebModuleAscentSettings"); if (mod != null && MechJebPresets.SetMember(mod, "DesiredInclination", inc.ToString("F3", Inv), out err)) ok++; }
+                            LastMessage += "\nMechJeb: nachylenie " + inc.ToString("F2", Inv) + "°" + (ok == 0 ? " – NIE ustawione (brak MechJeba?)" : "");
+                            FlightLogger.Event("Program lotu: nachylenie PVG MechJeba " + inc.ToString("F2", Inv) + "°" + (ok == 0 ? " – nie ustawione" : ""));
+                        }
+                    }
                     else if (key == "mechjebAscent")
                     {
                         LastMessage += "\n" + MechJebAscent(val == "on" || val == "true" || val == "1");
@@ -2183,7 +2202,15 @@ namespace RSSBalancer
                     {
                         // orbittarget = <perygeum km> <apogeum km> <nachylenie °>
                         string[] w = val.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
-                        if (w.Length == 1 && w[0].ToLowerInvariant() == "auto")
+                        if (w.Length >= 1 && w[0].ToLowerInvariant() == "target")
+                        {
+                            // 1.55: „orbittarget = target [pe ap]” – orbita wstawienia pod cel wybrany na wyrzutni (jak autoOrbit = target), nachylenie celu
+                            if (rdvTarget == null || rdvTarget.state == Vessel.State.DEAD) throw new Exception("orbittarget = target: nie wybrano celu (program musi mieć „rendezvousTarget”)");
+                            double pe, apo; TargetInsertion(rdvTarget, vessel.mainBody, out pe, out apo);
+                            if (w.Length >= 3) { pe = Num(w[1], pe); apo = Num(w[2], apo); }
+                            StartManeuver(pe, apo, rdvTarget.orbit.inclination);
+                        }
+                        else if (w.Length == 1 && w[0].ToLowerInvariant() == "auto")
                         {
                             double pe, apo, inc;
                             if (!OrbitForAirport(Airports.Selected, out pe, out apo, out inc)) throw new Exception("nie wybrano lotniska");
