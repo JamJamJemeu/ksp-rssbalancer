@@ -567,6 +567,15 @@ namespace RSSBalancer
                         }
                         rdvWarped = false;
                         if (double.IsNaN(rdvBurnUT)) { rdv = RDV.B1; break; }
+                        // 1.55.1: ten sam bezpiecznik co w klocku planeBurn (rdv.planeMaxDv)
+                        double relI = Vector3d.Angle(Vector3d.Cross(RelPos(me, now), RelVel(me, now)), Vector3d.Cross(RelPos(to, now), RelVel(to, now)));
+                        double dvI = 2 * me.getOrbitalVelocityAtUT(now).magnitude * Math.Sin(relI * Math.PI / 360), maxI = Tun.D("rdv.planeMaxDv");
+                        if (maxI > 0 && dvI > maxI)
+                        {
+                            FlightInputHandler.state.mainThrottle = 0f; rdv = RDV.Failed; rdvBurnUT = double.NaN;
+                            RdvLog("BŁĄD: różnica płaszczyzn " + relI.ToString("F2", Inv) + "° – korekta ≈" + dvI.ToString("F0", Inv) + " m/s > limit " + maxI.ToString("F0", Inv) + " m/s (rdv.planeMaxDv) – spotkanie przerwane, statek zostaje na orbicie");
+                            break;
+                        }
                         RdvLog("korekta płaszczyzny w węźle za " + KSPUtil.PrintTimeCompact(rdvBurnUT - now, false));
                     }
                     Vector3d nn = Vector3d.Cross(RelPos(to, rdvBurnUT), RelVel(to, rdvBurnUT)).normalized;
