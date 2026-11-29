@@ -38,7 +38,7 @@ namespace RSSBalancer
         public static string LastScan = "";
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-        private static string Dir { get { return Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), "PluginData"); } }
+        private static string Dir { get { return Paths.PluginData; } }
         private static string FileList { get { return Path.Combine(Dir, "Lotniska.cfg"); } }
         private static string FileSel { get { return Path.Combine(Dir, "lotnisko_wybrane.cfg"); } }
 

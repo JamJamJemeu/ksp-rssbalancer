@@ -48,7 +48,7 @@ namespace RSSBalancer
         private double tBoosterSep = -1, tCoreSep = -1, tUpperOff = -1, tHotStaging = -1, tCoreOff = -1, tUpperOn = -1;
         private float nextIdentify;
 
-        private static Rect timelineWindow = new Rect(20f, 120f, 330f, 120f);
+        private static readonly WindowPrefs TimelinePos = new WindowPrefs("Oś czasu lotu", "timeline.cfg", new Rect(20f, 120f, 330f, 120f), true);
 
         private void Start()
         {
@@ -296,7 +296,7 @@ namespace RSSBalancer
         private void OnGUI()
         {
             if (!BalancerSettings.Timeline || Hud.Hidden || !identified || tracked == null) return;
-            timelineWindow = GUILayout.Window(TimelineWindowId, timelineWindow, DrawTimeline, energia ? "Oś czasu lotu – Energia" : "Oś czasu lotu – Sojuz");
+            TimelinePos.Track(GUILayout.Window(TimelineWindowId, TimelinePos.Rect, DrawTimeline, energia ? "Oś czasu lotu – Energia" : "Oś czasu lotu – Sojuz"));
         }
 
         private void DrawTimeline(int id)

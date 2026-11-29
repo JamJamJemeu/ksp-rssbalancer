@@ -104,7 +104,7 @@ namespace RSSBalancer
 
         public static string Folder
         {
-            get { return Path.Combine(KSPUtil.ApplicationRootPath, "GameData", "RSSBalancer", "PluginData", "Rakiety"); }
+            get { return Paths.InPluginData("Rakiety"); }
         }
 
         public static void EnsureLoaded() { if (!loaded) Reload(); }

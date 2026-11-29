@@ -22,7 +22,7 @@ namespace RSSBalancer
         private static GUIStyle click;
         public static string Error;
 
-        private static string Dir { get { return Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), Path.Combine("PluginData", "Panels")); } }
+        private static string Dir { get { return Paths.InPluginData("Panels"); } }
 
         public static bool Ok { get { Load(); return Error == null && atlas != null; } }
 

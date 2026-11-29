@@ -61,7 +61,8 @@ namespace RSSBalancer
 
         private static TelemetryWindow instance;
 
-        private Rect window = new Rect(60, 60, W, H);   // współrzędne przed skalowaniem
+        // położenie (współrzędne przed skalowaniem) zapamiętywane w PluginData/telemetry.cfg; włącznik jest w ustawieniach (BalancerSettings.Telemetry)
+        private static readonly WindowPrefs Pos = new WindowPrefs("Telemetria", "telemetry.cfg", new Rect(60, 60, W, H), true);
         private bool resizing;
         private int mode;
         private bool styled;
@@ -246,13 +247,12 @@ namespace RSSBalancer
             if (dirty && Event.current.type == EventType.Repaint) { Redraw(); dirty = false; }
 
             float sc = Mathf.Clamp(BalancerSettings.TelemetryScale, MinScale, MaxScale);
-            // okno nie może uciec za ekran
-            window.x = Mathf.Clamp(window.x, -W + 80, Screen.width / sc - 80);
-            window.y = Mathf.Clamp(window.y, 0, Screen.height / sc - 40);
+            Pos.Load();
+            Pos.Scale = sc;
 
             Matrix4x4 old = GUI.matrix;
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(sc, sc, 1f));
-            window = GUI.Window(WindowId, window, DrawWindow, "", sWin);
+            Pos.Moved(GUI.Window(WindowId, Pos.Place(W, H), DrawWindow, "", sWin));   // Place: okno nie ucieka za ekran
             GUI.matrix = old;
         }
 
@@ -264,15 +264,16 @@ namespace RSSBalancer
             {
                 resizing = false;
                 BalancerSettings.Save();
+                Pos.Save();
                 return;
             }
             float sc = BalancerSettings.TelemetryScale;
-            float left = window.x * sc, top = window.y * sc;
+            float left = Pos.Rect.x * sc, top = Pos.Rect.y * sc;
             float mx = Input.mousePosition.x, my = Screen.height - Input.mousePosition.y;
             float ns = Mathf.Clamp(Math.Max((mx - left) / W, (my - top) / H), MinScale, MaxScale);
             BalancerSettings.TelemetryScale = ns;
-            window.x = left / ns;
-            window.y = top / ns;
+            Pos.Rect.x = left / ns;
+            Pos.Rect.y = top / ns;
         }
 
         private void MakeStyles()

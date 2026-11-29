@@ -49,7 +49,7 @@ namespace RSSBalancer
             {
                 return new[]
                 {
-                    Path.Combine(KSPUtil.ApplicationRootPath, "GameData", "RSSBalancer", "PluginData", "Logs"),
+                    Paths.InPluginData("Logs"),
                     Path.Combine(Application.persistentDataPath, "RSSBalancerLogs")
                 };
             }

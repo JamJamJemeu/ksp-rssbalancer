@@ -104,6 +104,17 @@ namespace RSSBalancer
             return Rect;
         }
 
+        /// <summary>Dla GUILayout.Window (rozmiar liczy samo okno): zapamiętuje cały prostokąt i zapisuje położenie po przeciągnięciu.</summary>
+        public Rect Track(Rect r)
+        {
+            Load();
+            LastFrame = Time.frameCount;
+            bool moved = r.x != Rect.x || r.y != Rect.y;
+            Rect = r;
+            if (moved && Event.current != null && Event.current.type == EventType.MouseUp) Save();
+            return Rect;
+        }
+
         /// <summary>Po GUI.Window: przyjmuje nowe położenie i zapisuje je po puszczeniu myszy.</summary>
         public void Moved(Rect r)
         {

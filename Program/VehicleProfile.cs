@@ -32,7 +32,7 @@ namespace RSSBalancer
 
         public static string Folder
         {
-            get { return Path.Combine(Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), "PluginData"), "Vehicles"); }
+            get { return Paths.InPluginData("Vehicles"); }
         }
 
         public static double Interp(double x, double[] xs, double[] ys)

@@ -112,11 +112,11 @@ namespace RSSBalancer
 
         public static string GlobalFile
         {
-            get { return Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), Path.Combine("PluginData", "Ustawienia.cfg")); }
+            get { return Paths.InPluginData("Ustawienia.cfg"); }
         }
         public static string ListFile
         {
-            get { return Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), Path.Combine("PluginData", "USTAWIENIA_lista.txt")); }
+            get { return Paths.InPluginData("USTAWIENIA_lista.txt"); }
         }
 
         static bool IsSettingKey(string k) { return k.IndexOf('.') > 0 && !k.StartsWith("thrust.", StringComparison.OrdinalIgnoreCase); }

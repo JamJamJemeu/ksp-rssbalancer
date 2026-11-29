@@ -36,7 +36,7 @@ namespace RSSBalancer
 
         private static string FilePath
         {
-            get { return Path.Combine(KSPUtil.ApplicationRootPath, "GameData", "RSSBalancer", "PluginData", "settings.cfg"); }
+            get { return Paths.InPluginData("settings.cfg"); }
         }
 
         private static string S(double v) { return v.ToString("R", CultureInfo.InvariantCulture); }

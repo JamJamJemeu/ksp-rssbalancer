@@ -57,7 +57,7 @@ namespace RSSBalancer
         }
         // włącznik dużego licznika (zakładka Program); zapamiętywany w PluginData/hud.cfg
         private static bool bigHud = true, bigHudLoaded;
-        private static string HudFile { get { return Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), Path.Combine("PluginData", "hud.cfg")); } }
+        private static string HudFile { get { return Paths.InPluginData("hud.cfg"); } }
         public static bool BigHud
         {
             get

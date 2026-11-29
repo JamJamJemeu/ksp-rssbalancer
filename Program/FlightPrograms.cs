@@ -157,7 +157,7 @@ namespace RSSBalancer
         // Ostatni stage rakiety zapamiętany dla każdego statku (nazwa) – PluginData/rakiety.cfg, zapisywany sam przy starcie.
         // Nie da się go wykryć automatycznie: Blok L pod Mołnią i silnik Sojuza pod kapsułą wyglądają w drzewie części tak samo,
         // a pierwszy jest rakietą, drugi statkiem. Dlatego wpisuje się raz w oknie, bez plików i bez restartu.
-        private static string ShipsFile { get { return Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), Path.Combine("PluginData", "rakiety.cfg")); } }
+        private static string ShipsFile { get { return Paths.InPluginData("rakiety.cfg"); } }
 
         public static int SavedLastStage(string ship)
         {
@@ -241,7 +241,7 @@ namespace RSSBalancer
 
         public static string Folder
         {
-            get { return Path.Combine(Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), "PluginData"), "Programs"); }
+            get { return Paths.InPluginData("Programs"); }
         }
 
         public static void Reload()

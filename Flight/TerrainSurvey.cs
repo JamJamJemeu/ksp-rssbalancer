@@ -324,7 +324,7 @@ namespace RSSBalancer
 
             foreach (MeshCollider mc in tmp) if (mc != null) UnityEngine.Object.Destroy(mc);
 
-            string dir = Path.Combine(Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), "PluginData"), "Logs");
+            string dir = Paths.InPluginData("Logs");
             Directory.CreateDirectory(dir);
             string file = Path.Combine(dir, "POMIAR_TERENU_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + ".txt");
             File.WriteAllText(file, sb.ToString(), Encoding.UTF8);
