@@ -20,8 +20,8 @@ namespace RSSBalancer
     public class DockingScreen : MonoBehaviour
     {
         private const int WindowId = 0x52535357;
-        private const float W = 600f, H = 440f;
-        private const float TvW = 320f, TvH = 240f;
+        private const float W = 700f, H = 438f;
+        private const float TvW = 288f, TvH = 216f;
         private const double MaxRange = 20000;
         private static bool show = true, loaded;
         private static int zoom = 0;            // 0: 60°, 1: 20°, 2: 6°
@@ -232,21 +232,17 @@ namespace RSSBalancer
         /// <summary>Kineskop: czarne tło, obraz z kamery (lekko zielony, jak monochromatyczny TV), maska i odblask.</summary>
         internal static void Tube(Texture2D px, Rect r, TvFeed tv, bool on)
         {
-            GUI.DrawTexture(new Rect(r.x - 6, r.y - 6, r.width + 12, r.height + 12), SovietSkin.Slot);
-            Fill(px, r, Color.black);
+            Ap28Skin.TvBezel(r);
+            Fill(px, r, new Color(0.027f, 0.063f, 0.035f));
             if (on && tv != null && tv.Ok)
             {
                 Color oc = GUI.color;
-                GUI.color = new Color(0.78f, 0.92f, 0.80f, 1f);
+                GUI.color = new Color(0.80f, 0.93f, 0.82f, 1f);
                 GUI.DrawTexture(r, tv.Texture, ScaleMode.StretchToFill, false);
                 GUI.color = oc;
             }
         }
-        internal static void TubeGlass(Rect r)
-        {
-            if (SovietSkin.CrtOverlay != null) GUI.DrawTexture(r, SovietSkin.CrtOverlay);
-            if (SovietSkin.Glare != null) GUI.DrawTexture(new Rect(r.x + 4, r.y + 4, r.width - 8, r.height - 8), SovietSkin.Glare);
-        }
+        internal static void TubeGlass(Rect r) { }
 
         /// <summary>Celownik peryskopu ВСК: krzyż z podziałką i kręgi co 2°/5°/10° (dla bieżącego pola widzenia).</summary>
         internal static void Reticle(Texture2D px, Rect r, float fov, Color c, GUIStyle lbl)
@@ -291,27 +287,30 @@ namespace RSSBalancer
         {
             Vessel v = FlightGlobals.ActiveVessel;
             if (v == null || !has) return;
-            GUI.DrawTexture(new Rect(0, 0, W, H), SovietSkin.Metal);
-            Screw(6, 6); Screw(W - 18, 6); Screw(6, H - 18); Screw(W - 18, H - 18);
-            Rect plate = new Rect(16, 12, W - 80, 26);
-            GUI.DrawTexture(plate, SovietSkin.Plate);
-            GUI.Label(new Rect(plate.x + 10, plate.y, 260, plate.height), L("ПУЛЬТ СБЛИЖЕНИЯ «КУРС»", "ZBLIŻENIE I DOKOWANIE «КУРС»"), sPlate);
-            GUI.Label(new Rect(plate.x + 250, plate.y, plate.width - 258, plate.height), (tgtIsPort ? L("СТЫК. УЗЕЛ: ", "PORT: ") : L("ЦЕЛЬ: ", "CEL: ")) + tgtName, sPlateR);
-            if (GUI.Button(new Rect(W - 58, 13, 40, 24), "X", sBtn)) Show = false;
-
-            Color G = SovietSkin.Phosphor, GD = SovietSkin.PhosphorDim, Y = new Color(1f, 0.85f, 0.2f), R = new Color(1f, 0.35f, 0.3f);
+            Rect plate = Ap28Skin.Frame(new Rect(0, 0, W, H));
+            Color G = Ap28Skin.Phos, GD = Ap28Skin.PhosDim, Y = new Color(1f, 0.84f, 0.25f), R = new Color(1f, 0.35f, 0.3f);
             float fov = Fovs[zoom];
+            bool tooFast = closing > VHi(Dr);
+            bool blink = (Time.realtimeSinceStartup % 1f) < 0.5f;
 
-            // ---- kineskop TV z celownikiem ВСК
-            Rect tvr = new Rect(22, 52, TvW, TvH);
+            // ---- tytuł i lampki sygnalizacji (jak pasek ДЕМПФ / ОПАСН.ВЫС. w AP-28)
+            GUI.Label(new Rect(plate.x + 20, plate.y + 10, 260, 22), Ap28Skin.Spaced("СБЛИЖЕНИЕ · КУРС"), Ap28Skin.Text(13, Ap28Skin.Ink, TextAnchor.MiddleLeft));
+            string[] an = { "ЦЕЛЬ", "ПРИЧАЛ", "КАСАНИЕ", "СЦЕПКА", "СКОРОСТЬ", "РАССОГЛ." };
+            Ap28Skin.Lens[] al = { Ap28Skin.Lens.Green, Ap28Skin.Lens.Green, Ap28Skin.Lens.Amber, Ap28Skin.Lens.Green, Ap28Skin.Lens.Red, Ap28Skin.Lens.Red };
+            bool[] ao = { true, Dr < 50, Dr < 1.0 || docked, docked, tooFast && blink, Math.Abs(phi) > 5 || Math.Abs(psi) > 5 };
+            float ax = plate.xMax - 40 - an.Length * 56;
+            for (int i = 0; i < an.Length; i++) Ap28Skin.Ann(new Rect(ax + i * 56, plate.y + 12, 50, 18), an[i], al[i], ao[i]);
+            if (Ap28Skin.Rock(new Rect(plate.xMax - 32, plate.y + 12, 20, 18), "X", false)) Show = false;
+
+            // ---- grupa TV · ВСК
+            Rect gTv = new Rect(24, 62, 312, 294);
+            Ap28Skin.Group(gTv, L("ТВ · ВСК", "TV · ВСК"));
+            Rect tvr = new Rect(36, 76, TvW, TvH);
             Tube(px, tvr, tv, tvOn);
             GUI.BeginGroup(tvr);
             Rect lr = new Rect(0, 0, TvW, TvH);
             Reticle(px, lr, fov, GD, sTvC);
-            // znak tarczy: romb w miejscu portu celu, krzyż na „wysięgniku” wzdłuż osi portu (przesunięty o błąd ustawienia)
             Vector2 p0 = Project(lr, fov, az, el);
-            // krzyż na „wysięgniku” tarczy: przesunięty tak, jak przesunąłby się krzyż prawdziwej tarczy (w stronę, w którą
-            // wskazuje oś portu celu), ale w skali kątowej – krawędź rombu = 5° niewspółosiowości (inaczej przy 60° pola nie byłoby widać)
             float rr = Mathf.Clamp((float)(Math.Atan2(Math.Max(0.6, 0.05 * Dr), Math.Max(Dr, 0.1)) * (TvH / 2) / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad)), 9f, 70f);
             Vector2 off = new Vector2((float)-psi, (float)phi) * (rr / 5f);
             if (off.magnitude > rr * 2f) off = off.normalized * rr * 2f;
@@ -328,56 +327,62 @@ namespace RSSBalancer
                 sTvC.normal.textColor = R;
                 GUI.Label(new Rect(0, TvH / 2 - 30, TvW, 14), L("ЦЕЛЬ ПОЗАДИ", "CEL Z TYŁU"), sTvC);
             }
-            // nadruki na ekranie (jak w ТОРУ): odległość i prędkość
             sTv.normal.textColor = G; sTvR.normal.textColor = G;
-            SovietSkin.Glow(new Rect(8, 6, 140, 14), "Д " + Dist(Dr), sTv);
-            SovietSkin.Glow(new Rect(TvW - 148, 6, 140, 14), "Д' " + closing.ToString("+0.00;-0.00", Inv) + " м/с", sTvR);
-            SovietSkin.Glow(new Rect(8, TvH - 20, 160, 14), L("ПОЛЕ ", "POLE ") + fov.ToString("0", Inv) + "°", sTv);
+            GUI.Label(new Rect(8, 5, 140, 14), "Д " + Dist(Dr), sTv);
+            GUI.Label(new Rect(TvW - 148, 5, 140, 14), "Д' " + closing.ToString("+0.00;-0.00", Inv), sTvR);
             if (!tvOn || tv == null || !tv.Ok)
             {
                 sTvR.normal.textColor = GD;
-                GUI.Label(new Rect(TvW - 168, TvH - 20, 160, 14), tv != null && tv.Error != null ? "ТВ: " + tv.Error : L("ТВ ВЫКЛ", "TV WYŁ."), sTvR);
+                GUI.Label(new Rect(TvW - 168, TvH - 18, 160, 14), tv != null && tv.Error != null ? "ТВ: " + tv.Error : L("ТВ ВЫКЛ", "TV WYŁ."), sTvR);
             }
             GUI.EndGroup();
-            TubeGlass(tvr);
-
-            // przyciski kamery
-            float by = tvr.yMax + 10;
+            // klawisze pola widzenia (bursztyn – wybrane świeci) i TV (zieleń)
+            float kw = (TvW - 18) / 4f;
             for (int i = 0; i < 3; i++)
-                if (GUI.Button(new Rect(22 + i * 56, by, 52, 22), zoom == i ? "[" + Fovs[i].ToString("0", Inv) + "°]" : Fovs[i].ToString("0", Inv) + "°", sBtn)) { zoom = i; Save(); }
-            if (GUI.Button(new Rect(22 + 3 * 56 + 8, by, 80, 22), tvOn ? L("ТВ ВЫКЛ", "TV WYŁ.") : L("ТВ ВКЛ", "TV WŁ."), sBtn)) tvOn = !tvOn;
+                if (Ap28Skin.Key(new Rect(36 + i * (kw + 6), 300, kw, 40), Fovs[i].ToString("0", Inv) + "°", Ap28Skin.Lens.Amber, zoom == i)) { zoom = i; Save(); }
+            if (Ap28Skin.Key(new Rect(36 + 3 * (kw + 6), 300, kw, 40), "ТВ", Ap28Skin.Lens.Green, tvOn)) tvOn = !tvOn;
 
-            // ---- liczniki
-            float cx = tvr.xMax + 18, cw = W - cx - 18;
-            Drum(cx, 50, cw, L("ДАЛЬНОСТЬ Д", "ODLEGŁOŚĆ Д"), Dist5(Dr), Dr < 1000 ? "м" : "км");
-            Drum(cx, 96, cw, L("СКОРОСТЬ СБЛИЖЕНИЯ Д'", "PRĘDK. ZBLIŻANIA Д'"), Signed(closing, 2), "м/с");
-            Pair(cx, 142, cw, L("БОК. СМЕЩ. X / Y", "PRZESUN. BOK. X / Y"), Signed(x, 1), Signed(y, 1), "м");
-            Pair(cx, 188, cw, L("БОК. СКОР. Vx / Vy", "PRĘDK. BOK. Vx / Vy"), Signed(vx, 2), Signed(vy, 2), "м/с");
-            Triple(cx, 234, cw, L("РАССОГЛ. φ ψ γ", "NIEWSPÓŁOSIOWOŚĆ φ ψ γ"), Signed(phi, 1), Signed(psi, 1), tgtIsPort ? Signed(gam, 0) : "  —", "°");
-            Triple(cx, 280, cw, L("УГЛ. СКОР. ωx ωy ωz", "PRĘDK. KĄT. ωx ωy ωz"), Signed(wx, 2), Signed(wy, 2), Signed(wz, 2), "°/с");
-
-            // ---- wykres fazowy Д–Д'
-            Rect ph = new Rect(cx, 330, cw, 92);
+            // ---- prawa kolumna: liczniki bębenkowe w grupach
+            float cx = 348, cw = 328;
+            Ap28Skin.Group(new Rect(cx, 62, cw, 74), L("ДАЛЬНОСТЬ · СКОРОСТЬ", "ODLEGŁOŚĆ · PRĘDKOŚĆ"));
+            Counters(cx, 78, cw, new[] { Dist5(Dr), Signed(closing, 2) }, new[] { Dr < 1000 ? "Д, М" : "Д, КМ", "Д', М/С" }, 14f, 26f);
+            Ap28Skin.Group(new Rect(cx, 148, cw, 66), L("БОК. СМЕЩ. · СКОРОСТЬ", "PRZESUNIĘCIE · PRĘDKOŚĆ BOK."));
+            Counters(cx, 162, cw, new[] { Signed(x, 1), Signed(y, 1), Signed(vx, 2), Signed(vy, 2) }, new[] { "X, М", "Y, М", "VX, М/С", "VY, М/С" }, 11f, 20f);
+            Ap28Skin.Group(new Rect(cx, 226, cw, 66), L("РАССОГЛАСОВАНИЕ", "NIEWSPÓŁOSIOWOŚĆ"));
+            Counters(cx, 240, cw, new[] { Signed(phi, 1), Signed(psi, 1), tgtIsPort ? Signed(gam, 0) : "----" }, new[] { "φ, °", "ψ, °", "γ, °" }, 11f, 20f);
+            Rect ph = new Rect(cx + 10, 318, cw - 20, 32);
+            Ap28Skin.Group(new Rect(cx, 304, cw, 52), L("ГРАФИК Д'(Д)", "WYKRES Д'(Д)"));
             Phase(ph, G, GD, Y);
 
-            // ---- lampki
-            bool tooFast = closing > VHi(Dr);
-            bool blink = (Time.realtimeSinceStartup % 1f) < 0.5f;
-            float ly = by + 34;
-            Lamp(26, ly, true, false, L("ЦЕЛЬ", "CEL"));
-            Lamp(126, ly, Dr < 50, false, L("ПРИЧАЛ", "CUMOWANIE"));
-            Lamp(236, ly, Dr < 1.0 || docked, false, L("КАСАНИЕ", "KONTAKT"));
-            Lamp(26, ly + 26, docked, false, L("СЦЕПКА", "SPRZĘG"));
-            Lamp(126, ly + 26, tooFast && blink, true, L("СКОРОСТЬ!", "ZA SZYBKO!"));
-            Lamp(236, ly + 26, Math.Abs(phi) > 5 || Math.Abs(psi) > 5, true, L("РАССОГЛ.", "OŚ > 5°"));
+            // ---- bursztynowy wyświetlacz stanu
+            string corr = closing > VHi(Dr) ? L("ВЫШЕ КОРИДОРА", "ZA SZYBKO") : closing < VLo(Dr) ? L("НИЖЕ КОРИДОРА", "ZA WOLNO") : L("КОРИДОР НОРМА", "KORYTARZ OK");
+            string st = (tgtIsPort ? L("УЗЕЛ ", "PORT ") : L("ЦЕЛЬ ", "CEL ")) + Trunc(tgtName, 22) + "   Д " + Dist(Dr) + "   Д' " + closing.ToString("+0.00;-0.00", Inv) + " М/С\n"
+                      + "ω " + Signed(wx, 2) + " " + Signed(wy, 2) + " " + Signed(wz, 2) + " °/С     " + corr;
+            Ap28Skin.Status(new Rect(24, 370, W - 48, 44), st.ToUpperInvariant());
 
             GUI.DragWindow(new Rect(0, 0, W, 44));
         }
 
+        private static string Trunc(string s, int n) { if (string.IsNullOrEmpty(s)) return ""; return s.Length > n ? s.Substring(0, n - 1) + "…" : s; }
+
+        /// <summary>Rząd liczników bębenkowych rozłożonych równo w szerokości grupy, z podpisami pod spodem.</summary>
+        private static void Counters(float x0, float y0, float width, string[] vals, string[] caps, float cw, float ch)
+        {
+            float slot = width / vals.Length;
+            GUIStyle sc = Ap28Skin.Text(9, new Color(Ap28Skin.Ink.r, Ap28Skin.Ink.g, Ap28Skin.Ink.b, 0.8f), TextAnchor.MiddleCenter);
+            for (int i = 0; i < vals.Length; i++)
+            {
+                float w = Ap28Skin.CounterWidth(vals[i], cw);
+                float xs = x0 + i * slot + (slot - w) / 2f;
+                Ap28Skin.Counter(xs, y0, vals[i], cw, ch);
+                GUI.Label(new Rect(x0 + i * slot, y0 + ch + 10, slot, 12), Ap28Skin.Spaced(caps[i]), sc);
+            }
+        }
+
         private void Phase(Rect r, Color G, Color GD, Color Y)
         {
-            GUI.DrawTexture(new Rect(r.x - 3, r.y - 3, r.width + 6, r.height + 6), SovietSkin.Slot);
-            Fill(px, r, Color.black);
+            Ap28Skin.TvBezel(r);
+            Fill(px, r, new Color(0.027f, 0.063f, 0.035f));
             // oś X: log10 Д 0..4 (1 m – 10 km), oś Y: log10 Д' −2..1 (0,01 – 10 m/s)
             Func<double, double, Vector2> P = (d, s) =>
             {
@@ -397,10 +402,8 @@ namespace RSSBalancer
             for (int i = 1; i < trail.Count; i++) Line(px, P(trail[i - 1].x, trail[i - 1].y), P(trail[i].x, trail[i].y), new Color(G.r, G.g, G.b, 0.5f), 1.2f);
             Vector2 now = P(Dr, closing);
             Fill(px, new Rect(now.x - 3, now.y - 3, 6, 6), Y);
-            sTv.normal.textColor = GD;
-            GUI.Label(new Rect(r.x + 4, r.y + 2, r.width, 12), L("Д'(Д): КОРИДОР", "Д'(Д): KORYTARZ"), sTv);
             sTvR.normal.textColor = GD;
-            GUI.Label(new Rect(r.x, r.yMax - 14, r.width - 4, 12), "1 м … 10 км", sTvR);
+            GUI.Label(new Rect(r.x, r.yMax - 13, r.width - 4, 12), "1 М … 10 КМ", sTvR);
         }
 
         private static string Dist(double d) { return d < 1000 ? d.ToString("0.0", Inv) + " м" : (d / 1000).ToString("0.00", Inv) + " км"; }
@@ -411,45 +414,5 @@ namespace RSSBalancer
             double lim = dec == 0 ? 999 : dec == 1 ? 99.9 : 9.99;
             return Math.Max(-lim, Math.Min(lim, v)).ToString(f, Inv);
         }
-
-        private void Drum(float x0, float y0, float boxW, string cap, string digits, string unit)
-        {
-            SovietSkin.Printed(new Rect(x0, y0, boxW, 14), cap, sCap);
-            float cw = 15f, chh = 22f, total = digits.Length * cw + 6;
-            float xs = x0 + (boxW - total - 34) / 2f;
-            GUI.DrawTexture(new Rect(xs - 3, y0 + 16, total, chh + 6), SovietSkin.Slot);
-            for (int i = 0; i < digits.Length; i++)
-            {
-                Rect c = new Rect(xs + i * cw, y0 + 19, cw, chh);
-                if (digits[i] == '.' || digits[i] == '+' || digits[i] == '-') { GUI.Label(c, digits[i].ToString(), sUnit); continue; }
-                GUI.DrawTexture(c, SovietSkin.Drum);
-                GUI.Label(c, digits[i].ToString(), sDrum);
-            }
-            GUI.Label(new Rect(xs + total + 2, y0 + 19, 40, chh), unit, sUnit);
-        }
-        private void Pair(float x0, float y0, float boxW, string cap, string a, string b, string unit) { Multi(x0, y0, boxW, cap, new[] { a, b }, unit); }
-        private void Triple(float x0, float y0, float boxW, string cap, string a, string b, string c, string unit) { Multi(x0, y0, boxW, cap, new[] { a, b, c }, unit); }
-        private void Multi(float x0, float y0, float boxW, string cap, string[] vals, string unit)
-        {
-            SovietSkin.Printed(new Rect(x0, y0, boxW, 14), cap, sCap);
-            float cell = (boxW - 30) / vals.Length;
-            sTvR.normal.textColor = SovietSkin.Phosphor;
-            for (int k = 0; k < vals.Length; k++)
-            {
-                Rect s = new Rect(x0 + k * cell + 2, y0 + 16, cell - 4, 26);
-                GUI.DrawTexture(s, SovietSkin.Slot);
-                SovietSkin.Glow(new Rect(s.x, s.y + 4, s.width - 4, 18), vals[k], sTvR);
-            }
-            GUI.Label(new Rect(x0 + boxW - 28, y0 + 20, 30, 20), unit, sUnit);
-        }
-
-        private void Lamp(float lx, float ly, bool on, bool amber, string label)
-        {
-            Texture2D tex = !on ? SovietSkin.LampOff : amber ? SovietSkin.LampAmber : SovietSkin.LampGreen;
-            GUI.DrawTexture(new Rect(lx - 4, ly - 4, 26, 26), tex);
-            SovietSkin.Printed(new Rect(lx + 22, ly, 90, 18), label, sLamp);
-        }
-
-        private static void Screw(float sx, float sy) { GUI.DrawTexture(new Rect(sx, sy, 12, 12), SovietSkin.Screw); }
     }
 }

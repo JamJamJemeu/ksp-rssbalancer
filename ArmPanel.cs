@@ -20,8 +20,8 @@ namespace RSSBalancer
     public class ArmPanel : MonoBehaviour
     {
         private const int WindowId = 0x52535358;
-        private const float W = 600f;
-        private const float TvW = 320f, TvH = 240f;
+        private const float W = 700f;
+        private const float TvW = 288f, TvH = 200f;
         private static bool show = true, loaded;
         private static int zoom = 0, speed = 1;
         private static readonly float[] Fovs = { 60f, 25f };
@@ -289,8 +289,9 @@ namespace RSSBalancer
 
         // ------------------------------------------------------------------ GUI
 
-        private float TapeY { get { return Math.Max(332f, 262f + ((poses.Count + 1) / 2) * 28f + 34f); } }
-        private float WinH { get { return TapeY + 32f + 14f + joints.Count * 38f + 18f; } }
+        private const float GroupsY = 142f;
+        private float GroupH { get { return Math.Max(262f, 18f + joints.Count * 34f + 64f); } }
+        private float WinH { get { return GroupsY + GroupH + 12f + 44f + 26f; } }
 
         private void OnGUI()
         {
@@ -330,113 +331,103 @@ namespace RSSBalancer
         private void DrawWindow(int id)
         {
             float H = WinH;
-            GUI.DrawTexture(new Rect(0, 0, W, H), SovietSkin.Metal);
-            Screw(6, 6); Screw(W - 18, 6); Screw(6, H - 18); Screw(W - 18, H - 18);
-            Rect plate = new Rect(16, 12, W - 80, 26);
-            GUI.DrawTexture(plate, SovietSkin.Plate);
-            GUI.Label(new Rect(plate.x + 10, plate.y, 330, plate.height), L("ПУЛЬТ УПРАВЛЕНИЯ МАНИПУЛЯТОРОМ", "PULPIT MANIPULATORA (ПУМ)"), sPlate);
-            GUI.Label(new Rect(plate.x + 320, plate.y, plate.width - 328, plate.height), armName, sPlateR);
-            if (GUI.Button(new Rect(W - 58, 13, 40, 24), "X", sBtn)) Show = false;
-            Color G = SovietSkin.Phosphor, GD = SovietSkin.PhosphorDim;
-
-            // ---- kineskop: kamera chwytaka
-            Rect tvr = new Rect(22, 52, TvW, TvH);
-            DockingScreen.Tube(px, tvr, tv, tvOn && grapple != null);
-            GUI.BeginGroup(tvr);
-            Rect lr = new Rect(0, 0, TvW, TvH);
-            DockingScreen.Reticle(px, lr, Fovs[zoom], GD, sTvC);
-            sTv.normal.textColor = G; sTvR.normal.textColor = G;
-            SovietSkin.Glow(new Rect(8, 6, 200, 14), L("КАМЕРА СХВАТА", "KAMERA CHWYTAKA"), sTv);
-            SovietSkin.Glow(new Rect(TvW - 160, 6, 152, 14), "Д " + (double.IsNaN(hitDist) ? "—" : hitDist.ToString("0.00", Inv) + " м"), sTvR);
-            if (grapple == null) { sTvC.normal.textColor = GD; GUI.Label(new Rect(0, TvH / 2 + 20, TvW, 14), L("НЕТ СХВАТА", "BRAK CHWYTAKA"), sTvC); }
-            else if (!tvOn || tv == null || !tv.Ok) { sTvR.normal.textColor = GD; GUI.Label(new Rect(TvW - 168, TvH - 20, 160, 14), tv != null && tv.Error != null ? "ТВ: " + tv.Error : L("ТВ ВЫКЛ", "TV WYŁ."), sTvR); }
-            GUI.EndGroup();
-            DockingScreen.TubeGlass(tvr);
-            float by = tvr.yMax + 10;
-            for (int i = 0; i < Fovs.Length; i++)
-                if (GUI.Button(new Rect(22 + i * 56, by, 52, 22), zoom == i ? "[" + Fovs[i].ToString("0", Inv) + "°]" : Fovs[i].ToString("0", Inv) + "°", sBtn)) { zoom = i; Save(); }
-            if (GUI.Button(new Rect(22 + 2 * 56 + 8, by, 80, 22), tvOn ? L("ТВ ВЫКЛ", "TV WYŁ.") : L("ТВ ВКЛ", "TV WŁ."), sBtn)) tvOn = !tvOn;
-
-            // ---- prawa kolumna: chwytak, prędkość, położenia
-            float cx = tvr.xMax + 18, cw = W - cx - 18;
-            SovietSkin.Printed(new Rect(cx, 50, cw, 14), L("СХВАТ", "CHWYTAK"), sCap);
+            Rect plate = Ap28Skin.Frame(new Rect(0, 0, W, H));
+            Color G = Ap28Skin.Phos, GD = Ap28Skin.PhosDim;
             ModuleAnimateGeneric arm = ArmAnim();
             bool armed = arm == null || arm.animTime > 0.99f;
             string st = grapple != null ? grapple.state ?? "" : "";
             bool caught = st.StartsWith("Grappled");
-            Lamp(cx + 4, 70, armed && grapple != null, false, L("ВЗВЕДЁН", "UZBROJONY"));
-            Lamp(cx + 128, 70, caught, false, L("ЗАХВАТ", "CHWYCONY"));
-            Lamp(cx + 4, 94, caught && grapple.IsLoose(), true, L("СВОБОДНО", "LUŹNY"));
-            Lamp(cx + 128, 94, st == "Ready" && armed, false, L("ГОТОВ", "GOTOWY"));
-            float bw = (cw - 8) / 2;
-            GUI.enabled = grapple != null && arm != null && !caught;
-            if (GUI.Button(new Rect(cx, 120, bw, 24), armed ? L("СНЯТЬ ВЗВОД", "ROZBRÓJ") : L("ВЗВЕСТИ", "UZBRÓJ"), sBtn)) arm.Toggle();
-            GUI.enabled = caught;
-            if (GUI.Button(new Rect(cx + bw + 8, 120, bw, 24), L("РАСЦЕПИТЬ", "PUŚĆ"), sBtn))
+            bool loose = caught && grapple.IsLoose();
+
+            // ---- tytuł i lampki
+            GUI.Label(new Rect(plate.x + 20, plate.y + 10, 260, 22), Ap28Skin.Spaced("МАНИПУЛЯТОР"), Ap28Skin.Text(14, Ap28Skin.Ink, TextAnchor.MiddleLeft));
+            string[] an = { "ВЗВЕДЁН", "ГОТОВ", "ЗАХВАТ", "СВОБОДНО", "ЗАМКИ" };
+            Ap28Skin.Lens[] al = { Ap28Skin.Lens.Green, Ap28Skin.Lens.Green, Ap28Skin.Lens.Green, Ap28Skin.Lens.Amber, Ap28Skin.Lens.Cyan };
+            bool[] ao = { armed && grapple != null, st == "Ready" && armed, caught, loose, AllLocked() };
+            float ax = plate.xMax - 40 - an.Length * 66;
+            for (int i = 0; i < an.Length; i++) Ap28Skin.Ann(new Rect(ax + i * 66, plate.y + 12, 60, 18), an[i], al[i], ao[i]);
+            if (Ap28Skin.Rock(new Rect(plate.xMax - 32, plate.y + 12, 20, 18), "X", false)) Show = false;
+
+            // ---- pas klawiszy (jak rząd АП / ГОРИЗОНТ / КУРС … w AP-28): położenia z cfg + stałe funkcje
+            int nk = poses.Count + 5;
+            Ap28Skin.Group(new Rect(24, 58, W - 48, 74), "");
+            float kw = (W - 48 - 16 - (nk - 1) * 8) / nk;
+            float kx = 32;
+            for (int i = 0; i < poses.Count; i++, kx += kw + 8)
+                if (Ap28Skin.Key(new Rect(kx, 66, kw, 42), poses[i].ru, Ap28Skin.Lens.Amber, runPose == poses[i], true, poses[i].pl)) StartPose(poses[i]);
+            if (Ap28Skin.Key(new Rect(kx, 66, kw, 42), "СТОП", Ap28Skin.Lens.Orange, false, true, "Stop")) StopAll();
+            kx += kw + 8;
+            if (Ap28Skin.Key(new Rect(kx, 66, kw, 42), "ВЗВОД", Ap28Skin.Lens.Green, armed && grapple != null, grapple != null && arm != null && !caught, armed ? "Rozbrój" : "Uzbrój")) arm.Toggle();
+            kx += kw + 8;
+            if (Ap28Skin.Key(new Rect(kx, 66, kw, 42), "РАСЦЕП", Ap28Skin.Lens.Red, caught, caught, "Puść"))
             {
                 if (st.Contains("same vessel")) grapple.ReleaseSameVessel(); else grapple.Release();
             }
-            if (GUI.Button(new Rect(cx, 148, bw, 24), L("СВОБОДНО", "LUŹNY"), sBtn)) grapple.SetLoose();
-            if (GUI.Button(new Rect(cx + bw + 8, 148, bw, 24), L("ЖЁСТКО", "SZTYWNY"), sBtn)) grapple.LockPivot();
-            GUI.enabled = true;
-
-            SovietSkin.Printed(new Rect(cx, 182, cw, 14), L("СКОРОСТЬ ПРИВОДОВ", "PRĘDKOŚĆ NAPĘDÓW"), sCap);
-            string[] sp = { L("ТОЧНО", "WOLNO"), L("НОРМ", "NORM."), L("БЫСТРО", "SZYBKO") };
-            float sw = (cw - 8) / 3;
-            for (int i = 0; i < 3; i++)
-                if (GUI.Button(new Rect(cx + i * (sw + 4), 200, sw, 24), (speed == i ? "►" : "") + sp[i], sBtn)) { speed = i; Save(); }
-            sUnit.alignment = TextAnchor.MiddleCenter;
-            GUI.Label(new Rect(cx, 226, cw, 14), Speeds[speed].ToString("0", Inv) + " °/с", sUnit);
-            sUnit.alignment = TextAnchor.MiddleLeft;
-
-            SovietSkin.Printed(new Rect(cx, 244, cw, 14), L("ПОЛОЖЕНИЯ", "POŁOŻENIA"), sCap);
-            float py = 262;
-            for (int i = 0; i < poses.Count; i++)
+            kx += kw + 8;
+            if (Ap28Skin.Key(new Rect(kx, 66, kw, 42), "ШАРНИР", Ap28Skin.Lens.Amber, loose, caught, loose ? "Luźny" : "Sztywny"))
             {
-                Rect b = new Rect(cx + (i % 2) * (bw + 8), py + (i / 2) * 28, bw, 24);
-                if (GUI.Button(b, (runPose == poses[i] ? "►" : "") + (Ru ? poses[i].ru : poses[i].pl), sBtn)) StartPose(poses[i]);
+                if (loose) grapple.LockPivot(); else grapple.SetLoose();
             }
-            float py2 = py + ((poses.Count + 1) / 2) * 28;
-            if (GUI.Button(new Rect(cx, py2, bw, 24), L("СТОП", "STOP"), sBtn)) StopAll();
-            if (GUI.Button(new Rect(cx + bw + 8, py2, bw, 24), L("ЗАМКИ", "ZAMKI") + " " + (AllLocked() ? L("СНЯТЬ", "ZDEJMIJ") : L("ВКЛ", "WŁĄCZ")), sBtn))
+            kx += kw + 8;
+            if (Ap28Skin.Key(new Rect(kx, 66, kw, 42), "ЗАМКИ", Ap28Skin.Lens.Cyan, AllLocked(), true, "Zamki"))
             {
                 bool lockAll = !AllLocked();
                 runPose = null;
                 foreach (Joint j in joints) if (lockAll) Lock(j); else Unlock(j);
             }
 
-            // ---- taśma komunikatu
-            Rect amb = new Rect(22, TapeY, W - 44, 22);
-            GUI.DrawTexture(amb, SovietSkin.Amber);
-            GUIStyle sa = SovietSkin.Style(10, SovietSkin.AmberText, TextAnchor.MiddleLeft);
-            SovietSkin.Glow(new Rect(amb.x + 6, amb.y + 3, amb.width - 10, 16), string.IsNullOrEmpty(seqMsg) ? L("ГОТОВ К РАБОТЕ", "GOTOWY") : seqMsg, sa);
-            GUI.DrawTexture(amb, SovietSkin.AmberOverlay);
+            // ---- kamera chwytaka
+            float gh = GroupH;
+            Ap28Skin.Group(new Rect(24, GroupsY, 312, gh), L("КАМЕРА СХВАТА", "KAMERA CHWYTAKA"));
+            Rect tvr = new Rect(36, GroupsY + 16, TvW, TvH);
+            DockingScreen.Tube(px, tvr, tv, tvOn && grapple != null);
+            GUI.BeginGroup(tvr);
+            Rect lr = new Rect(0, 0, TvW, TvH);
+            DockingScreen.Reticle(px, lr, Fovs[zoom], GD, sTvC);
+            sTv.normal.textColor = G; sTvR.normal.textColor = G;
+            GUI.Label(new Rect(TvW - 160, 5, 152, 14), "Д " + (double.IsNaN(hitDist) ? "—" : hitDist.ToString("0.00", Inv) + " м"), sTvR);
+            if (grapple == null) { sTvC.normal.textColor = GD; GUI.Label(new Rect(0, TvH / 2 + 20, TvW, 14), L("НЕТ СХВАТА", "BRAK CHWYTAKA"), sTvC); }
+            else if (!tvOn || tv == null || !tv.Ok) { sTvR.normal.textColor = GD; GUI.Label(new Rect(TvW - 168, TvH - 18, 160, 14), tv != null && tv.Error != null ? "ТВ: " + tv.Error : L("ТВ ВЫКЛ", "TV WYŁ."), sTvR); }
+            GUI.EndGroup();
+            float bw = (TvW - 12) / 3f, by = tvr.yMax + 12;
+            for (int i = 0; i < Fovs.Length; i++)
+                if (Ap28Skin.Btn(new Rect(36 + i * (bw + 6), by, bw, 26), Fovs[i].ToString("0", Inv) + "°", zoom == i)) { zoom = i; Save(); }
+            if (Ap28Skin.Btn(new Rect(36 + 2 * (bw + 6), by, bw, 26), "ТВ", tvOn)) tvOn = !tvOn;
 
-            // ---- przeguby
-            float jy = TapeY + 36;
-            SovietSkin.Printed(new Rect(22, jy - 4, 150, 14), L("ЗВЕНО", "PRZEGUB"), sCap);
-            SovietSkin.Printed(new Rect(176, jy - 4, 120, 14), L("УГОЛ", "KĄT"), sCap);
-            SovietSkin.Printed(new Rect(300, jy - 4, 70, 14), L("ЗАДАН.", "ZADANY"), sCap);
-            SovietSkin.Printed(new Rect(380, jy - 4, 140, 14), L("УПРАВЛЕНИЕ", "STEROWANIE"), sCap);
-            SovietSkin.Printed(new Rect(516, jy - 4, 70, 14), L("ЗАМОК", "ZAMEK"), sCap);
+            // ---- przeguby: nazwa, bęben kąta, kąt zadany, kołyski ◄ ■ ►, lampka zamka
+            float gx = 348, gw = W - 24 - gx;
+            Ap28Skin.Group(new Rect(gx, GroupsY, gw, gh), L("ЗВЕНЬЯ · УГОЛ / ЗАДАН.", "PRZEGUBY · KĄT / ZADANY"));
+            GUIStyle sn = Ap28Skin.Text(10, Ap28Skin.Ink, TextAnchor.MiddleLeft);
+            GUIStyle stg = Ap28Skin.Text(11, Ap28Skin.StatusText, TextAnchor.MiddleRight, true);
             for (int i = 0; i < joints.Count; i++)
             {
                 Joint j = joints[i];
                 if (j.servo == null) continue;
-                float y = jy + 14 + i * 38;
-                SovietSkin.Printed(new Rect(22, y + 6, 150, 18), Ru ? j.ru : j.pl, sName);
-                DrumAngle(176, y + 2, j.servo.currentAngle);
-                sTvR.normal.textColor = SovietSkin.AmberText;
-                GUI.DrawTexture(new Rect(300, y + 2, 70, 26), SovietSkin.Slot);
-                SovietSkin.Glow(new Rect(300, y + 6, 64, 18), j.servo.targetAngle.ToString("+0.0;-0.0", Inv), sTvR);
-                if (GUI.RepeatButton(new Rect(380, y + 2, 32, 26), "◄", sBtnSm)) j.hold = -1;
-                if (GUI.Button(new Rect(415, y + 2, 32, 26), "■", sBtnSm)) { runPose = null; SetTarget(j, j.servo.currentAngle); }
-                if (GUI.RepeatButton(new Rect(450, y + 2, 32, 26), "►", sBtnSm)) j.hold = 1;
-                if (GUI.Button(new Rect(485, y + 2, 26, 26), "0", sBtnSm)) { runPose = null; Unlock(j); SetTarget(j, 0); }
+                float y = GroupsY + 18 + i * 34;
+                GUI.Label(new Rect(gx + 8, y + 4, 92, 20), Ru ? j.ru : j.pl, sn);
+                string ang = Mathf.Clamp(Mathf.Round(j.servo.currentAngle), -999f, 999f).ToString("+000;-000", Inv);
+                Ap28Skin.Counter(gx + 102, y, ang, 12f, 20f);
+                GUI.Label(new Rect(gx + 166, y + 4, 44, 20), j.servo.targetAngle.ToString("+0;-0", Inv), stg);
+                if (Ap28Skin.Rock(new Rect(gx + 216, y + 5, 22, 18), "◄", true)) j.hold = -1;
+                if (Ap28Skin.Rock(new Rect(gx + 240, y + 5, 22, 18), "■", false)) { runPose = null; SetTarget(j, j.servo.currentAngle); }
+                if (Ap28Skin.Rock(new Rect(gx + 264, y + 5, 22, 18), "►", true)) j.hold = 1;
                 bool locked = j.servo.servoIsLocked;
-                GUI.DrawTexture(new Rect(518, y + 2, 26, 26), locked ? SovietSkin.LampAmber : SovietSkin.LampOff);
-                if (GUI.Button(new Rect(546, y + 3, 36, 24), locked ? L("СН.", "ZDJ") : L("ВКЛ", "WŁ"), sBtn)) { if (locked) Unlock(j); else { runPose = null; Lock(j); } }
+                if (Ap28Skin.Ann(new Rect(gx + 292, y + 5, 26, 18), "З", Ap28Skin.Lens.Cyan, locked, true))
+                { if (locked) Unlock(j); else { runPose = null; Lock(j); } }
             }
+            float sy = GroupsY + gh - 48;
+            float sw = (gw - 16 - 8) / 3f;
+            string[] sp = { "ТОЧНО", "НОРМ", "БЫСТРО" };
+            for (int i = 0; i < 3; i++)
+                if (Ap28Skin.Btn(new Rect(gx + 8 + i * (sw + 4), sy, sw, 26), sp[i], speed == i)) { speed = i; Save(); }
+            GUI.Label(new Rect(gx, sy + 28, gw, 12), Ap28Skin.Spaced(L("СКОРОСТЬ ПРИВОДОВ ", "PRĘDKOŚĆ NAPĘDÓW ") + Speeds[speed].ToString("0", Inv) + " °/С"),
+                Ap28Skin.Text(9, new Color(Ap28Skin.Ink.r, Ap28Skin.Ink.g, Ap28Skin.Ink.b, 0.8f), TextAnchor.MiddleCenter));
+
+            // ---- bursztynowy wyświetlacz stanu
+            string l1 = string.IsNullOrEmpty(seqMsg) ? L("ГОТОВ К РАБОТЕ", "GOTOWY DO PRACY") : seqMsg;
+            string gs = grapple == null ? L("НЕТ СХВАТА", "BRAK CHWYTAKA") : caught ? (loose ? L("ЗАХВАТ · СВОБОДНО", "CHWYCONY · LUŹNY") : L("ЗАХВАТ", "CHWYCONY")) : armed ? L("ВЗВЕДЁН", "UZBROJONY") : L("НЕ ВЗВЕДЁН", "ROZBROJONY");
+            string l2 = L("СХВАТ ", "CHWYTAK ") + gs + "   Д " + (double.IsNaN(hitDist) ? "—" : hitDist.ToString("0.00", Inv) + " М") + "   " + L("ЗАМКИ ", "ZAMKI ") + (AllLocked() ? L("ВКЛ", "WŁ") : L("СНЯТЫ", "ZDJĘTE"));
+            Ap28Skin.Status(new Rect(24, GroupsY + gh + 12, W - 48, 44), (l1 + "\n" + l2).ToUpperInvariant());
             GUI.DragWindow(new Rect(0, 0, W, 44));
         }
 
