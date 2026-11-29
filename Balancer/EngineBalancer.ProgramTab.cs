@@ -11,6 +11,7 @@ namespace RSSBalancer
     {
         // ================================================================== zakładka: Program lotu
         private bool airportsLoaded, airportsOpen;
+        private Vector2 progListScroll;
         private Vector2 airportScroll;
 
         // Pola orbity dla programów z „autoOrbit”: puste = wartości z pliku programu.
@@ -198,19 +199,31 @@ namespace RSSBalancer
         private void DrawProgramTab()
         {
             if (!progLoaded) { FlightPrograms.Reload(); progLoaded = true; }
-            GUILayout.Label("Programy lotu (cyklogramy) z plików GameData/RSSBalancer/PluginData/Programs/*.cfg.\nKroki wykonują się po kolei, każdy czeka na swój warunek. Działa tylko w locie.");
-            if (GUILayout.Button("Odśwież listę", GUILayout.Width(140f))) { FlightPrograms.Reload(); status = "Programów: " + FlightPrograms.Programs.Count; }
             FlightProgramRunner run = FlightProgramRunner.Instance;
-            if (FlightPrograms.Programs.Count == 0) { GUILayout.Label("Brak programów w folderze."); return; }
+
+            // ---- wybór programu
+            BeginSection("Program lotu (PluginData/Programs/*.cfg)");
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Kroki wykonują się po kolei, każdy czeka na swój warunek. Działa tylko w locie.");
+            if (GUILayout.Button("Odśwież listę", GUILayout.Width(110f))) { FlightPrograms.Reload(); status = "Programów: " + FlightPrograms.Programs.Count; }
+            GUILayout.EndHorizontal();
+            if (FlightPrograms.Programs.Count == 0) { GUILayout.Label("Brak programów w folderze."); EndSection(); return; }
 
             string[] names = FlightPrograms.Programs.ConvertAll(x => x.name).ToArray();
             progSel = Mathf.Clamp(progSel, 0, names.Length - 1);
+            bool busy = run != null && run.Active;
+            GUI.enabled = !busy;
+            progListScroll = GUILayout.BeginScrollView(progListScroll, GUILayout.Height(Mathf.Min(150f, 24f * names.Length + 6f)));
             progSel = GUILayout.SelectionGrid(progSel, names, 1);
-            FlightPrograms.Program p = run != null && run.Active ? run.Running : FlightPrograms.Programs[progSel];
-
+            GUILayout.EndScrollView();
+            GUI.enabled = true;
+            FlightPrograms.Program p = busy ? run.Running : FlightPrograms.Programs[progSel];
             foreach (string d in p.description) GUILayout.Label("• " + d);
-            GUILayout.Space(4f);
-            progScroll = GUILayout.BeginScrollView(progScroll, GUILayout.Height(240f));
+            EndSection();
+
+            // ---- kroki
+            BeginSection("Kroki" + (busy ? " – trwa: " + p.name : ""));
+            progScroll = GUILayout.BeginScrollView(progScroll, GUILayout.Height(200f));
             for (int i = 0; i < p.steps.Count; i++)
             {
                 FlightPrograms.Step st = p.steps[i];
@@ -249,6 +262,10 @@ namespace RSSBalancer
                 if (GUILayout.Button("Zatrzymaj")) { run.Stop(); status = "Program zatrzymany."; }
             }
             GUILayout.EndHorizontal();
+            EndSection();
+
+            // ---- lądowanie
+            BeginSection("Lądowanie");
             if (run != null)
             {
                 bool day = GUILayout.Toggle(run.RequireDaylight, " Lądowanie w dzień (Słońce ≥ 10° nad lotniskiem)");
@@ -280,6 +297,15 @@ namespace RSSBalancer
                 GUILayout.EndScrollView();
                 GUILayout.Label(Airports.LastScan + ". „?” przy kursie – kierunek pasa przybliżony (lepiej dopisać pas do Lotniska.cfg).");
             }
+            EndSection();
+
+            // ---- stan programu
+            if (run == null) return;
+            bool anyInfo = !string.IsNullOrEmpty(run.SiteInfo) || !string.IsNullOrEmpty(run.PlanInfo) || !string.IsNullOrEmpty(run.EntryInfo) ||
+                           !string.IsNullOrEmpty(run.ApproachInfo) || !string.IsNullOrEmpty(run.AutoOrbitInfo) || !string.IsNullOrEmpty(run.RendezvousInfo) ||
+                           !string.IsNullOrEmpty(run.LandingVerdict) || !string.IsNullOrEmpty(run.StallInfo) || !string.IsNullOrEmpty(run.LastMessage);
+            if (!anyInfo) return;
+            BeginSection("Stan");
             if (run != null && !string.IsNullOrEmpty(run.SiteInfo)) GUILayout.Label(run.SiteInfo);
             if (run != null && !string.IsNullOrEmpty(run.PlanInfo)) GUILayout.Label("Zejście: " + run.PlanInfo);
             if (run != null && !string.IsNullOrEmpty(run.EntryInfo)) GUILayout.Label("Wejście: " + run.EntryInfo);
@@ -301,6 +327,7 @@ namespace RSSBalancer
                 GUI.color = old;
             }
             if (run != null && !string.IsNullOrEmpty(run.LastMessage)) GUILayout.Label(run.LastMessage);
+            EndSection();
         }
 
     }
