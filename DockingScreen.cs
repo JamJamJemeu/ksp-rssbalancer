@@ -324,13 +324,14 @@ namespace RSSBalancer
             if (!tvOn || tv == null || !tv.Ok)
                 PanelArt.Text(lr.width - 8, lr.height - 12, tv != null && tv.Error != null ? "ТВ: " + tv.Error : "ТВ ОТКЛ", 10, GD, 2);
             GUI.EndGroup();
+            PanelArt.Sprite("glass_tv", tvr);
             int nz = PanelArt.Knob(new Vector2(120, 318), 16, 3, zoom, px);
             if (nz != zoom) { zoom = nz; Save(); }
             tvOn = PanelArt.Lever(new Vector2(250, 318), tvOn);
 
             // ---- КУРС: lampki, sygnalizacja, odległość i prędkość
-            PanelArt.Ann("СКОРОСТЬ", 540, 18, tooFast && blink);
-            PanelArt.Ann("РАССОГЛ", 608, 18, Math.Abs(phi) > 5 || Math.Abs(psi) > 5);
+            PanelArt.Ann("СКОРОСТЬ", 534, 18, tooFast && blink);
+            PanelArt.Ann("РАССОГЛ", 602, 18, Math.Abs(phi) > 5 || Math.Abs(psi) > 5);
             if (Ap28Skin.Rock(new Rect(672, 2, 16, 14), "X", false)) Show = false;
             string[] lcol = { "green", "green", "amber", "green" };
             bool[] lo = { true, Dr < 50, Dr < 1.0 || docked, docked };
@@ -343,6 +344,7 @@ namespace RSSBalancer
 
             // ---- wykres i wyświetlacz
             Phase(new Rect(35, 403, 218, 38), G, GD, Y, false);
+            PanelArt.Sprite("glass_plot", new Rect(35, 403, 218, 38));
             string corr = closing > VHi(Dr) ? "ВЫШЕ КОРИДОРА" : closing < VLo(Dr) ? "НИЖЕ КОРИДОРА" : "КОРИДОР НОРМА";
             PanelArt.Status(new Rect(272, 400, 396, 44),
                 ((tgtIsPort ? "УЗЕЛ " : "ЦЕЛЬ ") + Trunc(tgtName, 18) + "  Д " + Dist(Dr)).ToUpperInvariant(),

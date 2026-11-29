@@ -179,6 +179,22 @@ for ch in '0123456789+-.':
     SPR['cell14_%s' % nm] = cell(ch, 7 if ch == '.' else 14, 26, 19)
     SPR['cell11_%s' % nm] = cell(ch, 5 if ch == '.' else 11, 20, 15)
 SPR['status_lines'] = status_over()
+def glass(w, h, hi=.17, mid=.05, inset=7, curve=False):
+    s = ('<div style="position:absolute;left:0;top:0;width:%dpx;height:%dpx;border-radius:3px;'
+         'background:linear-gradient(118deg,rgba(255,255,255,%.2f) 0%%,rgba(255,255,255,%.2f) 38%%,rgba(255,255,255,0) 39%%);'
+         'box-shadow:inset 0 0 %dpx #000"></div>' % (w, h, hi, mid, inset))
+    if curve:   # wypukła szyba kineskopu: miękki odblask u góry i ciemniejsze rogi
+        s += ('<div style="position:absolute;left:0;top:0;width:%dpx;height:%dpx;border-radius:3px;'
+              'background:radial-gradient(ellipse 70%% 45%% at 38%% 12%%,rgba(255,255,255,.10) 0%%,rgba(255,255,255,0) 100%%),'
+              'radial-gradient(ellipse at 50%% 50%%,rgba(0,0,0,0) 62%%,rgba(0,0,0,.45) 100%%)"></div>' % (w, h))
+    return (w, h, s)
+SPR['glass_ctr'] = glass(96, 40)
+SPR['glass_tv'] = glass(282, 210, .12, .04, 14, True)
+SPR['glass_tv2'] = glass(282, 180, .12, .04, 14, True)
+SPR['glass_plot'] = glass(218, 38, .10, .03, 8)
+SPR['glass_st1'] = glass(396, 44, .10, .03, 10)
+SPR['glass_st2'] = glass(636, 44, .10, .03, 10)
+
 
 GLYPH_EXTRA = "φψγωДЁ'’abcdefghijklmnopqrstuvwxyząćęłńóśźżĄĆĘŁŃÓŚŹŻ…—–()%"
 

@@ -152,10 +152,8 @@ namespace RSSBalancer
                 else Fill(new Rect(cx, y + 3, ww, h), new Color(0.1f, 0.1f, 0.1f));
                 cx += ww + 1;
             }
-            // odblask szybki
-            Color o = GUI.color; GUI.color = new Color(1, 1, 1, 0.07f);
-            GUI.DrawTexture(new Rect(x, y, w * 0.4f, h + 6), Ap28Skin.White);
-            GUI.color = o;
+            // szybka jak .sv-ctr::after: ukośny odblask z ostrą krawędzią + cień wewnętrzny
+            Sprite("glass_ctr", new Rect(x - 1, y - 1, w + 2, h + 8));
             return w;
         }
         public static float CounterWidth(string s, bool big)
@@ -238,6 +236,7 @@ namespace RSSBalancer
             Color glow = new Color(1f, 0.6f, 0.1f, 0.25f);
             Text(r.x + 11, r.y + 13, l1, sz, glow, 0, 1.2f); Text(r.x + 11, r.y + 31, l2, sz, glow, 0, 1.2f);
             Text(r.x + 10, r.y + 12, l1, sz, Amber, 0, 1.2f); Text(r.x + 10, r.y + 30, l2, sz, Amber, 0, 1.2f);
+            Sprite(r.width > 500 ? "glass_st2" : "glass_st1", r);
             Texture2D t = Tex("status_lines");
             if (t != null) GUI.DrawTextureWithTexCoords(r, t, new Rect(0, 0, r.width / (t.width / scale), r.height / (t.height / scale)), true);
         }

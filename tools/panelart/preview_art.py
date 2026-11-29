@@ -54,6 +54,7 @@ def counter(c, x, y, s, big):
     for ch in s:
         n = {'+': 'plus', '-': 'minus', '.': 'dot'}.get(ch, ch); ww = dw if ch == '.' else cw
         paste(c, img(pre + n), cx, y + 3, ww, h); cx += ww + 1
+    paste(c, img('glass_ctr'), x - 1, y - 1, w + 2, h + 8)
     return w
 
 def cwidth(s, big):
@@ -88,6 +89,7 @@ def tvbox(c, r):
 INK = (230, 227, 214); AMB = (255, 174, 32); PH = (125, 255, 154)
 
 def status(c, r, l1, l2):
+    paste(c, img('glass_st2' if r[2] > 500 else 'glass_st1'), r[0], r[1], r[2], r[3])
     for (dx, dy, col) in [(1, 1, (255, 153, 26)), (0, 0, AMB)]:
         text(c, r[0] + 10 + dx, r[1] + 12 + dy, l1, 13, col, 0, 1.2); text(c, r[0] + 10 + dx, r[1] + 30 + dy, l2, 13, col, 0, 1.2)
 
@@ -100,14 +102,14 @@ pts = [(p0[0], p0[1] - rr), (p0[0] + rr, p0[1]), (p0[0], p0[1] + rr), (p0[0] - r
 d.line([(x * S, y * S) for x, y in pts], fill=(125, 255, 154, 255), width=3)
 d.line([(p0[0] + 4 - 9) * S, (p0[1] - 3) * S, (p0[0] + 4 + 9) * S, (p0[1] - 3) * S], fill=(255, 214, 64, 255), width=4)
 d.line([(p0[0] + 4) * S, (p0[1] - 12) * S, (p0[0] + 4) * S, (p0[1] + 6) * S], fill=(255, 214, 64, 255), width=4)
-text(c, 42, 53, 'Д 38.6 М', 11, PH); text(c, 308, 53, "Д' +0.31", 11, PH, 2)
+text(c, 42, 53, 'Д 38.6 М', 11, PH); text(c, 308, 53, "Д' +0.31", 11, PH, 2); paste(c, img('glass_tv'), 34, 41, 282, 210)
 knob(c, 120, 318, 16, 3, 1); lever(c, 250, 318, True)
 sprite_at(c, 'ann_СКОРОСТЬ_0', 540+31, 26); sprite_at(c, 'ann_РАССОГЛ_1', 608+31, 26)
 for i, (col, on) in enumerate([('green', 1), ('green', 1), ('amber', 0), ('green', 0)]): sprite_at(c, 'lamp_%s_%d' % (col, on), 392 + i * 85, 58, 28 / 30)
 counters(c, 350, 106, 340, ['038.6', '+0.31'], ['Д, М', "Д', М/С"], True)
 counters(c, 350, 226, 340, ['+01.2', '-00.4', '+0.02', '-0.01'], ['X, М', 'Y, М', 'VX, М/С', 'VY, М/С'], False)
 counters(c, 350, 304, 340, ['+00.8', '-01.6', '+012'], ['φ, °', 'ψ, °', 'γ, °'], False)
-fill(c, (35, 403, 218, 38), (7, 16, 9, 255))
+fill(c, (35, 403, 218, 38), (7, 16, 9, 255)); paste(c, img('glass_plot'), 35, 403, 218, 38)
 status(c, (272, 400, 396, 44), 'УЗЕЛ САЛЮТ-7 ПРК  Д 38.6 М', 'ω +0.02 -0.01 +0.03  КОРИДОР НОРМА')
 c.resize((c.width // 2 * 2 // 2, c.height // 2)).save('/tmp/panelart/preview_kurs.png'); c.save('/tmp/panelart/preview_kurs_2x.png')
 
@@ -118,7 +120,7 @@ for i, (nm, run) in enumerate([('РАБОЧЕЕ', 1), ('ТРАНСП.', 0)]):
 sprite_at(c, 'rbtn_red', 225, 88, 40 / 36)
 lever(c, 306, 90, True); sprite_at(c, 'lamp_green_0', 370, 80, 24 / 30); sprite_at(c, 'rbtn', 430, 90, 30 / 36)
 lever(c, 515, 90, False); lever(c, 603, 90, False); sprite_at(c, 'lamp_amber_0', 657, 80, 16 / 30)
-tvbox(c, (34, 193, 282, 180)); text(c, 42, 205, 'КАМЕРА СХВАТА', 10, PH); text(c, 308, 205, 'Д 0.84 М', 11, PH, 2)
+tvbox(c, (34, 193, 282, 180)); text(c, 42, 205, 'КАМЕРА СХВАТА', 10, PH); text(c, 308, 205, 'Д 0.84 М', 11, PH, 2); paste(c, img('glass_tv2'), 34, 193, 282, 180)
 knob(c, 120, 428, 16, 2, 0); lever(c, 250, 428, True)
 for i, (n, a, t, lk) in enumerate([('ПЛЕЧО-РЫСК.', '+015', '+15', 0), ('ПЛЕЧО-ТАНГ.', '+042', '+70', 0), ('ЛОКОТЬ', '-061', '-100', 0), ('КИСТЬ', '+000', '+0', 1)]):
     y = 196 + i * 36; gx = 350

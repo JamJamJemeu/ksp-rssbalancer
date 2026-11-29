@@ -385,6 +385,7 @@ namespace RSSBalancer
             if (grapple == null) PanelArt.Text(lr.width / 2, lr.height / 2 + 26, "НЕТ СХВАТА", 11, GD, 1);
             else if (!tvOn || tv == null || !tv.Ok) PanelArt.Text(lr.width - 8, lr.height - 12, tv != null && tv.Error != null ? "ТВ: " + tv.Error : "ТВ ОТКЛ", 10, GD, 2);
             GUI.EndGroup();
+            PanelArt.Sprite("glass_tv2", tvr);
             int z2 = PanelArt.Knob(new Vector2(120, 428), 16, 2, zoom, px);
             if (z2 != zoom) { zoom = z2; Save(); }
             tvOn = PanelArt.Lever(new Vector2(250, 428), tvOn);
