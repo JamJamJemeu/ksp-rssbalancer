@@ -60,7 +60,7 @@ namespace RSSBalancer
             GUILayout.EndHorizontal();
 
             if (HighLogic.LoadedSceneIsEditor && id.ok) DrawSoyuzTanks(id);
-            DrawFlightOptions();
+            GUILayout.Label("Efekty w locie (Krzyż Korolewa, gorące rozdzielenie, odrzut rdzenia): zakładka Ustawienia.");
         }
 
         private static float sDry = 1f, sUpperFuel = 1f;
@@ -131,50 +131,6 @@ namespace RSSBalancer
             SoyuzTemplate.Result r = SoyuzTemplate.Solve(groups, CurrentTwr(), tb, tc, twr, BalancerSettings.DoUpper, tu);
             if (r.ok) ApplyGroups(false);
             status = r.message + (r.ok ? "\nZastosowano. Liczby w stockowym oknie Delta-V odświeżą się za chwilę." : "");
-        }
-
-        private void DrawFlightOptions()
-        {
-            GUILayout.Space(10f);
-            GUILayout.BeginVertical("box");
-            GUILayout.Label("W locie (działa automatycznie, gdy mod rozpozna układ Sojuza)");
-
-            bool changed = false;
-
-            bool kc = GUILayout.Toggle(BalancerSettings.KorolevCross, " Krzyż Korolewa – bloki odchylają się ogonem i odpadają na boki");
-            if (kc != BalancerSettings.KorolevCross) { BalancerSettings.KorolevCross = kc; changed = true; }
-
-            if (BalancerSettings.KorolevCross)
-            {
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("   Siła: " + BalancerSettings.KorolevStrength.ToString("F1"), GUILayout.Width(90f));
-                float ks = Mathf.Round(GUILayout.HorizontalSlider(BalancerSettings.KorolevStrength, 0f, 3f) * 10f) / 10f;
-                if (!Mathf.Approximately(ks, BalancerSettings.KorolevStrength)) { BalancerSettings.KorolevStrength = ks; changed = true; }
-                GUILayout.EndHorizontal();
-            }
-
-            GUILayout.BeginHorizontal();
-            bool hs = GUILayout.Toggle(BalancerSettings.HotStaging, " Gorące rozdzielenie – zapłon III stopnia", GUILayout.Width(280f));
-            if (hs != BalancerSettings.HotStaging) { BalancerSettings.HotStaging = hs; changed = true; }
-            sLead = GUILayout.TextField(sLead ?? "", 4, GUILayout.Width(40f));
-            GUILayout.Label("s przed końcem");
-            GUILayout.EndHorizontal();
-            double lead;
-            if (TryNum(sLead, out lead) && lead > 0 && lead <= 10 && !Mathf.Approximately((float)lead, BalancerSettings.HotStagingLead))
-            {
-                BalancerSettings.HotStagingLead = (float)lead;
-                changed = true;
-            }
-
-            bool ac = GUILayout.Toggle(BalancerSettings.AutoCoreSeparation, " Sam odrzuć rdzeń po jego wypaleniu (wyłącz, jeśli staging robi MechJeb)");
-            if (ac != BalancerSettings.AutoCoreSeparation) { BalancerSettings.AutoCoreSeparation = ac; changed = true; }
-
-            bool tl = GUILayout.Toggle(BalancerSettings.Timeline, " Oś czasu lotu w porównaniu z oryginałem");
-            if (tl != BalancerSettings.Timeline) { BalancerSettings.Timeline = tl; changed = true; }
-
-            GUILayout.EndVertical();
-
-            if (changed) BalancerSettings.Save();
         }
 
     }

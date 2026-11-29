@@ -254,25 +254,6 @@ namespace RSSBalancer
                 bool day = GUILayout.Toggle(run.RequireDaylight, " Lądowanie w dzień (Słońce ≥ 10° nad lotniskiem)");
                 if (day != run.RequireDaylight) { run.RequireDaylight = day; run.Replan(); status = day ? "Szukam przelotu z lądowaniem w dzień…" : "Najbliższy przelot, bez względu na porę dnia."; }
             }
-            bool hud = GUILayout.Toggle(FlightProgramRunner.BigHud, " Duży licznik na ekranie (odległość, zasięg, manewr)");
-            if (hud != FlightProgramRunner.BigHud) FlightProgramRunner.BigHud = hud;
-            bool crt = GUILayout.Toggle(BuranCrt.Show, " Wyświetlacz Burana (CRT) – ekrany wejścia, podejścia i lądowania jak w kabinie");
-            if (crt != BuranCrt.Show) BuranCrt.Show = crt;
-            VesselCleaner.Show = GUILayout.Toggle(VesselCleaner.Show, " Sprzątanie statków – wyszukiwanie, zaznaczanie wielu i usuwanie (odłamki, asteroidy…)");
-            bool cdw = GUILayout.Toggle(CountdownWindow.Show, " Pulpit odliczania – na co program czeka i ile zostało (start, impuls, wejście w atmosferę)");
-            if (cdw != CountdownWindow.Show) CountdownWindow.Show = cdw;
-            bool dks = GUILayout.Toggle(DockingScreen.Show, " Pulpit zbliżenia «КУРС» – kamera portu z celownikiem ВСК, Д / Д', kąty, wykres Д–Д' (sam się pokazuje przy celu < 20 km)");
-            if (dks != DockingScreen.Show) DockingScreen.Show = dks;
-            bool pum = GUILayout.Toggle(ArmPanel.Show, " Pulpit manipulatora (ПУМ) – przeguby, położenia, chwytak i jego kamera (gdy statek ma ramię)");
-            if (pum != ArmPanel.Show) ArmPanel.Show = pum;
-            bool pa3 = GUILayout.Toggle(Pa3Plotter.Show, " Planszet ПА-3 – mapa: pas, krąg, ścieżka 19° i ślad lotu");
-            if (pa3 != Pa3Plotter.Show) Pa3Plotter.Show = pa3;
-            bool us = GUILayout.Toggle(AirspeedIndicator.Show, " Prędkościomierz УС – prędkość przyrządowa w km/h albo węzłach (podejście i lądowanie)");
-            if (us != AirspeedIndicator.Show) AirspeedIndicator.Show = us;
-            if (GUILayout.Button("Pomiar terenu Bajkonuru (zapis do Logs)"))
-            {
-                try { status = TerrainSurvey.Run(); } catch (Exception e) { status = "Pomiar: błąd " + e.Message; Debug.LogException(e); }
-            }
             // lotnisko docelowe dla programów z „site = wybrane” (pasy z Lotniska.cfg i z Kerbal Konstructs)
             if (!airportsLoaded) { Airports.Refresh(); airportsLoaded = true; }
             GUILayout.BeginHorizontal();

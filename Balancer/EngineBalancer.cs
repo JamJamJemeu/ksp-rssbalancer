@@ -7,12 +7,15 @@ using UnityEngine;
 namespace RSSBalancer
 {
     /// <summary>
-    /// Okno pod F8 (VAB/SPH i lot), zakładki:
-    ///   Statek  – ISP × i Ciąg × dla całego statku, dopasowanie całkowitej Δv.
-    ///   Grupy   – osobne mnożniki dla każdej grupy silników (odpalenie → odrzut), czas pracy przed/po, dopasowanie czasu.
-    ///   Sojuz   – automat: czasy pracy bocznych bloków / rdzenia / III stopnia + TWR na starcie, jednym kliknięciem.
-    ///   Misja   – ile Δv trzeba na orbitę, do księżyca, na planetę (liczone z planet w grze).
-    ///   Presety – zapis/wczytanie ustawień wszystkich grup pod nazwą rakiety.
+    /// Okno pod F8 (VAB/SPH i lot). Każda zakładka ma swój plik EngineBalancer.*Tab.cs:
+    ///   Statek     – ISP × i Ciąg × dla całego statku, dopasowanie całkowitej Δv.
+    ///   Grupy      – osobne mnożniki dla każdej grupy silników (odpalenie → odrzut), czas pracy przed/po, dopasowanie czasu.
+    ///   Rakiety    – wzorce rakiet (Sojuz, Energia, Proton-K i z plików PluginData/Rakiety), sprawdzenie stagingu.
+    ///   Misja      – ile Δv trzeba na orbitę, do księżyca, na planetę (liczone z planet w grze).
+    ///   Program    – programy lotu (cyklogramy), start na orbitę, lotnisko docelowe, stan programu.
+    ///   Presety    – zapis/wczytanie ustawień wszystkich grup pod nazwą rakiety.
+    ///   MechJeb    – presety MechJeba z plików.
+    ///   Ustawienia – włączniki ekranów i pulpitów w locie, „Ułóż okna”, efekty w locie, dziennik, narzędzia, skala okna.
     /// Wartości trafiają do ModuleEngineBalancer w każdym silniku, więc zapisują się w save i w pliku statku.
     /// </summary>
     [KSPAddon(KSPAddon.Startup.FlightAndEditor, false)]
@@ -20,7 +23,7 @@ namespace RSSBalancer
     {
         private const int WindowId = 0x52535342;
         private const string LockId = "RSSBalancer_WindowLock";
-        private static readonly string[] Tabs = { "Statek", "Grupy", "Rakiety", "Misja", "Presety", "MechJeb", "Program" };
+        private static readonly string[] Tabs = { "Statek", "Grupy", "Rakiety", "Misja", "Program", "Presety", "MechJeb", "Ustawienia" };
 
         private static bool show = false;
         private static int tab = 0;
@@ -145,15 +148,6 @@ namespace RSSBalancer
 
         private void DrawWindow(int id)
         {
-            // skala okna
-            GUILayout.BeginHorizontal();
-            GUILayout.FlexibleSpace();
-            GUILayout.Label("Skala ×" + BalancerSettings.WindowScale.ToString("F2"), GUILayout.Width(80f));
-            if (GUILayout.Button("−", GUILayout.Width(26f))) { BalancerSettings.WindowScale = Mathf.Max(0.6f, BalancerSettings.WindowScale - 0.1f); BalancerSettings.Save(); }
-            if (GUILayout.Button("+", GUILayout.Width(26f))) { BalancerSettings.WindowScale = Mathf.Min(1.6f, BalancerSettings.WindowScale + 0.1f); BalancerSettings.Save(); }
-            if (GUILayout.Button("1:1", GUILayout.Width(36f))) { BalancerSettings.WindowScale = 1f; BalancerSettings.Save(); }
-            GUILayout.EndHorizontal();
-
             // zakładki w dwóch rzędach
             int newTab = GUILayout.SelectionGrid(tab, Tabs, 4);
             if (newTab != tab)
@@ -171,9 +165,10 @@ namespace RSSBalancer
                 case 1: DrawGroupsTab(); break;
                 case 2: DrawRocketsTab(); break;
                 case 3: DrawMissionTab(); break;
-                case 4: DrawPresetsTab(); break;
-                case 5: DrawMechJebTab(); break;
-                case 6: DrawProgramTab(); break;
+                case 4: DrawProgramTab(); break;
+                case 5: DrawPresetsTab(); break;
+                case 6: DrawMechJebTab(); break;
+                case 7: DrawSettingsTab(); break;
             }
 
             if (!string.IsNullOrEmpty(status))
