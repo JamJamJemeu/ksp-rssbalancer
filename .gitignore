@@ -6,3 +6,4 @@ obj/
 *.pdb
 GameData/RSSBalancer/PluginData/
 GameData/RSSBalancer/PluginData/Logs/
+__pycache__/

@@ -1,0 +1,394 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using KSP.UI.Screens;
+using UnityEngine;
+
+namespace RSSBalancer
+{
+    /// <summary>Program lotu: „autoOrbit” – dowolna rakieta na orbitę.</summary>
+    public partial class FlightProgramRunner
+    {
+
+        // ------------------------------------------------------------------ „autoOrbit” – dowolna rakieta na orbitę
+        // 1) analiza: potrzebna Δv (ToOrbit z nachyleniem, straty grawitacyjne i oporu), Δv i TWR każdego stopnia (stock),
+        //    słabe ogniwa do dziennika (tylko raport – program lotu nie zmienia rakiety);
+        // 2) MechJeb Ascent Guidance (PVG) na orbitę kołową o zadanej wysokości i nachyleniu, autostaging, ≤ 4 g,
+        //    początek zakrętu zależny od TWR; MechJeb sam odpala pierwszy stopień i zwalnia klamry;
+        // 3) gdy MechJeb skończy (albo zabraknie mu paliwa, orbita suborbitalna/krzywa) – nasz „orbittarget” domyka orbitę.
+        private enum AO { None, Ascent, Finish, Done, Failed }
+        private bool aoFinishAfterSep;
+        /// <summary>Manewr ratunkowy (tor suborbitalny) – bez czekania na odejście od stopnia i bez warpa.</summary>
+        private bool mUrgent;
+
+        /// <summary>Czy silniki rakiety nośnej (stage ≥ aoLastStage) mają jeszcze paliwo.</summary>
+        private bool RocketHasFuel()
+        {
+            foreach (Part p in vessel.parts)
+                if (p.inverseStage >= aoLastStage)
+                    foreach (PartModule pm in p.Modules)
+                    {
+                        ModuleEngines e = pm as ModuleEngines;
+                        if (e != null && e.EngineIgnited && !e.flameout) return true;
+                    }
+            return false;
+        }
+        private AO aoPhase = AO.None;
+        private double aoAlt, aoAp, aoInc, aoStartUT, nextAoLog;
+        private int aoLastStage;
+        private List<FlightPrograms.StageEv> aoStageAt = new List<FlightPrograms.StageEv>();
+        private int aoStageAtIdx;
+        public string AutoOrbitInfo = "";
+
+        private string StartAutoOrbit(string val)
+        {
+            CelestialBody b = vessel.mainBody;
+            bool fromUi = !string.IsNullOrEmpty(FlightPrograms.AutoOrbitOverride);
+            if (fromUi) val = FlightPrograms.AutoOrbitOverride;
+            string[] w = (val ?? "").Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
+            bool fit = Array.Exists(w, x => x.ToLowerInvariant() == "dopasuj" || x.ToLowerInvariant() == "fit");
+            double lat = Math.Abs(vessel.latitude);
+            double peKm, apKm, inc;
+            FlightPrograms.ParseAutoOrbit(val, b, out peKm, out apKm, out inc);
+            // 1.49: „autoOrbit = target” – orbita wstawienia pod cel wybrany na wyrzutni (dowolna rakieta)
+            if (w.Length > 0 && w[0].ToLowerInvariant() == "target")
+            {
+                if (rdvTarget == null || rdvTarget.state == Vessel.State.DEAD) { aoPhase = AO.Failed; return "autoOrbit = target: nie wybrano celu (program musi mieć „rendezvousTarget”)."; }
+                TargetInsertion(rdvTarget, b, out peKm, out apKm); inc = rdvTarget.orbit.inclination;
+            }
+            if (double.IsNaN(inc)) inc = Math.Ceiling(lat * 10) / 10;
+            if (rdvTarget != null && rdv == RDV.None && rdvTarget.state != Vessel.State.DEAD) inc = Math.Round(rdvTarget.orbit.inclination, 2);   // spotkanie: płaszczyzna celu
+            double altKm = peKm;
+            string incNote = "";
+            if (inc < lat) { incNote = " (" + inc.ToString("F1", Inv) + "° niemożliwe ze startu na " + lat.ToString("F1", Inv) + "° – biorę " + Math.Ceiling(lat * 10) / 10 + "°)"; inc = Math.Ceiling(lat * 10) / 10; }
+            aoAlt = peKm; aoAp = apKm; aoInc = inc;
+
+            // --- analiza
+            double need = DeltaVPlanner.ToOrbit(b, peKm * 1000, apKm * 1000, inc);
+            double vac; StockDeltaV.TotalVacFrom(aoLastStage, out vac);
+            double twr = StockDeltaV.LiftoffTwr();
+            List<string> rep = new List<string>();
+            rep.Add("Cel: orbita " + OrbitLabel(peKm, apKm) + (fromUi ? " (wpisana w zakładce)" : "") + ", nachylenie " + inc.ToString("F1", Inv) + "°" + incNote + "; potrzeba ≈ " + need.ToString("F0", Inv) + " m/s");
+            rep.Add("Rakieta: Δv (próżnia) " + vac.ToString("F0", Inv) + " m/s, TWR na starcie " + twr.ToString("F2", Inv) +
+                    (aoLastStage > 0 ? " (stage'e ≥ " + aoLastStage + "; niższe to statek – MechJeb ich nie odpali)" : ""));
+            VesselDeltaV vdv = StockDeltaV.Current();
+            string weak = "";
+            if (vdv != null && vdv.OperatingStageInfo != null)
+            {
+                List<DeltaVStageInfo> st = new List<DeltaVStageInfo>(vdv.OperatingStageInfo);
+                st.Sort((x, y) => y.stage.CompareTo(x.stage));
+                bool first = true;
+                foreach (DeltaVStageInfo si in st)
+                {
+                    if (si == null || si.deltaVinVac < 1 || si.stage < aoLastStage) continue;
+                    string line = "  stopień " + si.stage + ": Δv " + si.deltaVinVac.ToString("F0", Inv) + " m/s, TWR " + (first ? si.TWRASL.ToString("F2", Inv) + " (ziemia)" : si.TWRVac.ToString("F2", Inv)) +
+                                  ", czas pracy " + si.stageBurnTime.ToString("F0", Inv) + " s";
+                    if (first && si.TWRASL < Tun.D("ao.minTwr")) { line += "  ← za mały ciąg na start"; weak += "stopień " + si.stage + " (TWR startowy " + si.TWRASL.ToString("F2", Inv) + "); "; }
+                    else if (!first && si.TWRVac < 0.35 && si.stageBurnTime > 600) { line += "  ← słaby ciąg, długie palenie (straty)"; weak += "stopień " + si.stage + " (TWR " + si.TWRVac.ToString("F2", Inv) + "); "; }
+                    rep.Add(line); first = false;
+                }
+            }
+            bool shortDv = vac > 0 && vac < need;
+            if (shortDv) rep.Add("BRAKUJE ok. " + (need - vac).ToString("F0", Inv) + " m/s Δv");
+            if (weak.Length > 0) rep.Add("Słabe ogniwa: " + weak);
+
+            // Program lotu NIGDY nie zmienia rakiety (ISP, ciąg, masy) – rakieta ma być jedna, tylko program lotu się zmienia.
+            if (fit) rep.Add("Słowo „dopasuj” jest ignorowane – program lotu nie zmienia parametrów rakiety.");
+            if (shortDv || weak.Length > 0) rep.Add("Rakieta może nie dolecieć na tę orbitę – popraw rakietę w VAB (części/paliwo), nie program.");
+            foreach (string r in rep) FlightLogger.Event("Start na orbitę: " + r);
+
+            // --- MechJeb
+            List<PartModule> cores = new List<PartModule>();
+            foreach (Part p in vessel.parts) foreach (PartModule pm in p.Modules) if (pm.GetType().Name == "MechJebCore") cores.Add(pm);
+            if (cores.Count == 0) { aoPhase = AO.Failed; return string.Join("\n", rep.ToArray()) + "\nNa rakiecie nie ma MechJeba – dodaj część/moduł MechJeb."; }
+            double pitchStart = Math.Max(Tun.D("ao.pitchStartMin"), Math.Min(Tun.D("ao.pitchStartMax"), Tun.D("ao.pitchStartK") / Math.Max(0.8, twr)));
+            string[][] asc = {
+                new[] { "AscentTypeInteger", "1" }, new[] { "DesiredOrbitAltitude", (altKm * 1000).ToString("F0", Inv) },
+                new[] { "DesiredApoapsis", (apKm * 1000).ToString("F0", Inv) }, new[] { "AttachAltFlag", "False" },
+                // 1.42.3: MechJeb wstawiał na stałej wysokości 200 km (DesiredAttachAltFixed z jego zapisanych ustawień) mimo celu 220 –
+                // sprzeczny cel, PVG palił do końca paliwa (200 × 3079 km). Wysokość wstawienia = perygeum celu.
+                new[] { "DesiredAttachAltFixed", (altKm * 1000).ToString("F0", Inv) }, new[] { "DesiredAttachAlt", (altKm * 1000).ToString("F0", Inv) },
+                new[] { "DesiredInclination", inc.ToString("F2", Inv) }, new[] { "LastStage", aoLastStage.ToString(Inv) }, new[] { "OptimizeStageFlag", "False" },
+                new[] { "CoastStageFlag", "False" }, new[] { "UnguidedStagesFlag", "False" }, new[] { "SkipCircularization", "False" },
+                new[] { "PitchStartVelocity", pitchStart.ToString("F0", Inv) }, new[] { "PitchRate", Tun.S("ao.pitchRate") },
+                new[] { "Autostage", "True" }, new[] { "ForceRoll", "True" }, new[] { "VerticalRoll", "0" }, new[] { "TurnRoll", "0" } };
+            string[][] thr = { new[] { "LimitAcceleration", "True" }, new[] { "MaxAcceleration", Tun.S("ao.maxAccel") } };
+            string[][] stg = { new[] { "AutostageLimit", aoLastStage.ToString(Inv) } };
+            int bad = 0;
+            foreach (PartModule core in cores)
+            {
+                foreach (var pair in new[] { new { m = "MechJebModuleAscentSettings", v = asc }, new { m = "MechJebModuleThrustController", v = thr }, new { m = "MechJebModuleStagingController", v = stg } })
+                {
+                    object mod = Module(core, pair.m); if (mod == null) { bad++; continue; }
+                    foreach (string[] kv in pair.v) { string err; if (!MechJebPresets.SetMember(mod, kv[0], kv[1], out err)) bad++; }
+                }
+            }
+            // pola MechJeba z pliku programu / Ustawienia.cfg: mj.ascent.<pole> = wartość (szukane w Ascent, Thrust, Staging)
+            foreach (var kv in Tun.Mj("ascent"))
+            {
+                bool okSet = false; string err = "";
+                foreach (PartModule core in cores)
+                    foreach (string mn in new[] { "MechJebModuleAscentSettings", "MechJebModuleThrustController", "MechJebModuleStagingController" })
+                    {
+                        object mod = Module(core, mn);
+                        if (mod != null && MechJebPresets.SetMember(mod, kv.Key, kv.Value, out err)) okSet = true;
+                    }
+                rep.Add("MechJeb: " + kv.Key + " = " + kv.Value + (okSet ? "" : " – NIE PRZYJĘTO (zła nazwa pola?)"));
+            }
+            string mj = MechJebAscent(true);
+            aoPhase = AO.Ascent; aoStartUT = Planetarium.GetUniversalTime(); nextAoLog = 0;
+            vessel.ActionGroups.SetGroup(KSPActionGroup.SAS, false);
+            AutoOrbitInfo = "wznoszenie (MechJeb PVG) na " + OrbitLabel(peKm, apKm) + " / " + inc.ToString("F1", Inv) + "°";
+            FlightLogger.Event("Start na orbitę: MechJeb PVG ustawiony (początek zakrętu " + pitchStart.ToString("F0", Inv) + " m/s" + (bad > 0 ? ", " + bad + " ustawień nie przyjęto" : "") + "), " + mj);
+            return string.Join("\n", rep.ToArray()) + "\n" + mj;
+        }
+
+        public static string OrbitLabel(double peKm, double apKm)
+        {
+            return apKm > peKm + 0.5 ? peKm.ToString("F0", Inv) + " × " + apKm.ToString("F0", Inv) + " km" : peKm.ToString("F0", Inv) + " km (kołowa)";
+        }
+
+        /// <summary>Sprawdzenie dla zakładki: ile Δv trzeba na orbitę i ile ma rakieta (bez startu, bez zmian w rakiecie).</summary>
+        public static string CheckAutoOrbit(string val, int lastStage = 0)
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v == null) return "Brak statku.";
+            CelestialBody b = v.mainBody;
+            double pe, ap, inc; FlightPrograms.ParseAutoOrbit(val, b, out pe, out ap, out inc);
+            double lat = Math.Abs(v.latitude);
+            if (double.IsNaN(inc) || inc < lat) inc = Math.Ceiling(lat * 10) / 10;
+            double need = DeltaVPlanner.ToOrbit(b, pe * 1000, ap * 1000, inc);
+            double vac; bool ok = StockDeltaV.TotalVacFrom(lastStage, out vac);
+            double twr = StockDeltaV.LiftoffTwr();
+            string r = "Cel " + OrbitLabel(pe, ap) + ", " + inc.ToString("F1", Inv) + "°: potrzeba ≈ " + need.ToString("F0", Inv) + " m/s";
+            if (!ok || vac <= 0) return r + ", rakieta: brak danych Δv.";
+            r += ", rakieta" + (lastStage > 0 ? " (stage'e ≥ " + lastStage + ")" : "") + " " + vac.ToString("F0", Inv) + " m/s (TWR " + twr.ToString("F2", Inv) + ") → ";
+            r += vac >= need ? "zapas " + (vac - need).ToString("F0", Inv) + " m/s" : "BRAKUJE " + (need - vac).ToString("F0", Inv) + " m/s";
+            if (twr > 0 && twr < 1.15) r += "; za mały ciąg na start";
+            return r + " (szacunek ±5 %).";
+        }
+
+        private object AscentAutopilot()
+        {
+            object core = Core(); if (core == null) return null;
+            object settings = Module(core, "MechJebModuleAscentSettings"); if (settings == null) return null;
+            PropertyInfo ap = settings.GetType().GetProperty("AscentAutopilot", Flags);
+            return ap != null ? ap.GetValue(settings, null) : null;
+        }
+
+        private bool AscentEnabled()
+        {
+            object a = AscentAutopilot(); if (a == null) return false;
+            PropertyInfo en = a.GetType().GetProperty("Enabled", Flags);
+            if (en != null) try { return (bool)en.GetValue(a, null); } catch { }
+            FieldInfo ef = a.GetType().GetField("enabled", Flags);
+            return ef != null && (bool)ef.GetValue(a);
+        }
+
+        // Zdarzenia stagingu podczas wznoszenia („Stage o czasie”, z wzorca rakiety albo wpisane ręcznie):
+        //   t – czas lotu (wieża SAS T+114 s, owiewka T+157 s, BECO Atlasa), a – wysokość [km], h – gorące rozdzielenie
+        //   (zapłon następnego stopnia, gdy pracującemu zostało ≤ v s – Proton, Titan II, N1, CZ-2/3).
+        // Odpala zdarzenie tylko, gdy jego stage jest NASTĘPNY w kolejce; gdy już poszedł (MechJeb, ręcznie) – pomija.
+        // Zdarzenia na częściach z wzorca rakiety: wcześniejsze wyłączenie środkowych silników, zapłon wybranych silników
+        // przed stage'em (verniery), odrzut części o czasie bezpośrednio odłączaczem (pierścień S-II).
+        private List<KeyValuePair<double, List<Part>>> aoCutoffs = new List<KeyValuePair<double, List<Part>>>();
+        private List<KeyValuePair<double, List<Part>>> aoPreIgn = new List<KeyValuePair<double, List<Part>>>();
+        private List<KeyValuePair<double, List<Part>>> aoJett = new List<KeyValuePair<double, List<Part>>>();
+
+        private void SetupPartEvents()
+        {
+            aoCutoffs.Clear(); aoPreIgn.Clear(); aoJett.Clear();
+            try
+            {
+                string tn = FlightPrograms.TemplateOverride ?? FlightPrograms.SavedTemplate(vessel.vesselName);
+                RocketTemplates.EnsureLoaded();
+                List<EngineGroup> gs = EngineGroups.Build(vessel.parts, null);
+                RocketTemplates.RocketDef d = string.IsNullOrEmpty(tn) ? RocketTemplates.Best(gs) : tn == "-" ? null : RocketTemplates.Defs.Find(x => x.name == tn);
+                if (d == null) return;
+                RocketTemplates.Plan pl = RocketTemplates.StagingPlan(d, gs, vessel.parts);
+                if (!pl.ok) { FlightLogger.Event("Start na orbitę: wzorzec „" + d.name + "” nie pasuje – " + pl.error); return; }
+                aoCutoffs.AddRange(pl.cutoffs); aoPreIgn.AddRange(pl.preIgnites); aoJett.AddRange(pl.jettisons);
+                // odrzucane o czasie: wyłącz im odrzut w stage'u (np. pierścień S-II odpadałby razem z zapłonem S-II)
+                foreach (var j in aoJett)
+                    foreach (Part p in j.Value)
+                        foreach (ModuleDecouplerBase m in p.FindModulesImplementing<ModuleDecouplerBase>()) m.staged = false;
+                FlightLogger.Event("Start na orbitę: rakieta „" + d.name + "” – " + string.Join("; ", pl.lines.ToArray()));
+            }
+            catch (Exception e) { Debug.LogWarning("[RSSBalancer] staging z wzorca: " + e); }
+        }
+
+        private void PartEventsTick()
+        {
+            double met = vessel.missionTime;
+            for (int i = aoCutoffs.Count - 1; i >= 0; i--)
+            {
+                if (met < aoCutoffs[i].Key) continue;
+                int n = 0;
+                foreach (Part p in aoCutoffs[i].Value)
+                    if (p != null && p.vessel == vessel)
+                        foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
+                            if (e.EngineIgnited && !e.flameout) { e.Shutdown(); n++; }
+                FlightLogger.Event("Start na orbitę: wyłączenie " + n + " środkowych silników T+" + met.ToString("F1", Inv) + " s");
+                aoCutoffs.RemoveAt(i);
+            }
+            for (int i = aoPreIgn.Count - 1; i >= 0; i--)
+            {
+                double rem = BurnRemaining();
+                if (rem < 0 || rem > aoPreIgn[i].Key) continue;
+                int n = 0;
+                foreach (Part p in aoPreIgn[i].Value)
+                    if (p != null && p.vessel == vessel)
+                        foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
+                            if (!e.EngineIgnited) { e.Activate(); n++; }
+                FlightLogger.Event("Start na orbitę: wcześniejszy zapłon " + n + " silników, pracującemu stopniowi zostało " + rem.ToString("F1", Inv) + " s");
+                aoPreIgn.RemoveAt(i);
+            }
+            for (int i = aoJett.Count - 1; i >= 0; i--)
+            {
+                if (met < aoJett[i].Key) continue;
+                foreach (Part p in aoJett[i].Value)
+                    if (p != null && p.vessel == vessel) EngineGroups.Decouple(p);
+                FlightLogger.Event("Start na orbitę: odrzut " + aoJett[i].Value.Count + " części o czasie T+" + met.ToString("F1", Inv) + " s");
+                aoJett.RemoveAt(i);
+            }
+        }
+
+        private void StageEventsTick()
+        {
+            foreach (FlightPrograms.StageEv ev in aoStageAt)
+            {
+                if (ev.done) continue;
+                int next = vessel.currentStage - 1;
+                if (next < ev.stage)
+                {
+                    ev.done = true;
+                    FlightLogger.Event("Start na orbitę: zdarzenie " + ev.kind + ev.v.ToString("0.#", Inv) + ":" + ev.stage + " pominięte – stage " + ev.stage + " już odpalony");
+                    continue;
+                }
+                if (next != ev.stage || ev.stage < aoLastStage) continue;
+                bool fire = false; string why = "";
+                if (ev.kind == 't') { fire = vessel.missionTime >= ev.v; why = "T+" + vessel.missionTime.ToString("F0", Inv) + " s"; }
+                else if (ev.kind == 'a') { fire = vessel.altitude >= ev.v * 1000; why = "wysokość " + (vessel.altitude / 1000).ToString("F1", Inv) + " km"; }
+                else if (ev.kind == 'h')
+                {
+                    double rem = BurnRemaining();
+                    fire = rem >= 0 && rem <= ev.v; why = "gorące rozdzielenie, pracującemu stopniowi zostało " + rem.ToString("F1", Inv) + " s";
+                }
+                if (!fire) continue;
+                ev.done = true;
+                StageManager.ActivateNextStage();
+                FlightLogger.Event("Start na orbitę: stage " + ev.stage + " – " + why);
+                return;   // jeden stage na klatkę
+            }
+        }
+
+        /// <summary>Najkrótszy pozostały czas pracy pracujących silników, które zostaną odrzucone: paliwo za ich odłączaczem ÷ obecny przepływ.
+        /// −1 = nic nie pracuje.</summary>
+        private double BurnRemaining()
+        {
+            float thr = vessel.ctrlState != null ? vessel.ctrlState.mainThrottle : 1f;
+            if (thr <= 0.01f) return -1;
+            var byDec = new Dictionary<Part, List<Part>>();
+            foreach (Part p in vessel.parts)
+            {
+                bool on = false;
+                foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
+                    if (e.EngineIgnited && !e.flameout && e.propellants != null && !e.propellants.Exists(pr => pr.name == "SolidFuel")) on = true;
+                if (!on) continue;
+                Part d = EngineGroups.JettisonDecoupler(p);
+                if (d == null) continue;
+                List<Part> l; if (!byDec.TryGetValue(d, out l)) byDec[d] = l = new List<Part>();
+                l.Add(p);
+            }
+            double best = -1;
+            foreach (var kv in byDec)
+            {
+                double flow = 0;
+                foreach (Part p in kv.Value) flow += EngineGroups.MassFlow(p);
+                flow *= thr;
+                if (flow <= 0) continue;
+                double rem = EngineGroups.FuelMass(vessel.parts, kv.Key, EngineGroups.PropellantNames(kv.Value)) / flow;
+                if (best < 0 || rem < best) best = rem;
+            }
+            return best;
+        }
+
+        private void AutoOrbitTick()
+        {
+            CelestialBody b = vessel.mainBody; Orbit o = vessel.orbit;
+            double now = Planetarium.GetUniversalTime();
+            double atmTop = b.atmosphere ? b.atmosphereDepth : 0;
+            if (aoPhase == AO.Ascent)
+            {
+                AutoOrbitInfo = "wznoszenie: apogeum " + (o.ApA / 1000).ToString("F0", Inv) + " km, perygeum " + (o.PeA / 1000).ToString("F0", Inv) + " km, cel " + aoAlt.ToString("F0", Inv) + " km";
+                if (now > nextAoLog) { nextAoLog = now + 20; FlightLogger.Event("Start na orbitę: " + AutoOrbitInfo); }
+                // Stage o czasie (np. wieża SAS T+114 s, owiewka T+157 s – MechJeb ich nie odpali, bo nic się wtedy nie wypala).
+                // Odpala tylko, gdy NASTĘPNY stage to dokładnie ten z listy – jeśli już poszedł (MechJeb, ręcznie), pomija.
+                StageEventsTick();
+                PartEventsTick();
+                bool mjOff = now - aoStartUT > 10 && !AscentEnabled();
+                bool fuelOut = now - aoStartUT > 30 && EngineThrustKN() < 0.01 && vessel.currentStage <= aoLastStage && vessel.altitude > atmTop;
+                bool inOrbit = o.PeA > atmTop + 5000 && EngineThrustKN() < 0.01 && now - aoStartUT > 30;
+                // 1.42.2 (Sojuz 7K-T 25.11): MechJeb wszedł na orbitę 200 km i nie wyłączył silnika – Blok I palił do końca
+                // paliwa i zrobił 200 × 3079 km. Gdy perygeum jest już nad atmosferą, a apogeum doszło do celu – wyłączamy sami,
+                // resztę (podniesienie perygeum do celu) robi „domykanie orbity”.
+                // tylko awaryjnie: apogeum UCIEKA ponad cel (lot 16:20: 209 → 297 km w 2 s). Gdy apogeum stoi przy celu, MechJeb
+                // sam kończy (lot 17:13: wyłączenie przy 141 × 222 km było za wczesne – jemu brakowało 1–2 s).
+                bool overshoot = now - aoStartUT > Tun.D("ao.overshootAfter") && o.PeA > atmTop && o.ApA >= aoAp * 1000 + Math.Max(Tun.D("ao.overshootMinKm") * 1000, aoAp * 1000 * Tun.D("ao.overshootFrac")) && EngineThrustKN() > 0.01;
+                if (!(mjOff || fuelOut || inOrbit || overshoot)) return;
+                MechJebAscent(false);
+                if (overshoot)
+                {
+                    vessel.ctrlState.mainThrottle = 0f; FlightInputHandler.state.mainThrottle = 0f;
+                    FlightLogger.Event("Start na orbitę: apogeum doszło do celu przy perygeum nad atmosferą (" + (o.PeA / 1000).ToString("F0", Inv) + " × " + (o.ApA / 1000).ToString("F0", Inv) + " km) – wyłączam silnik, MechJeb nie wyłączył");
+                }
+                bool good = o.PeA > atmTop + 5000 && Math.Abs(o.ApA / 1000 - aoAp) < aoAp * 0.1 + 10 && Math.Abs(o.PeA / 1000 - aoAlt) < aoAlt * 0.1 + 10 && Math.Abs(o.inclination - aoInc) < 1.0;
+                if (good)
+                {
+                    aoPhase = AO.Done; AutoOrbitInfo = "na orbicie " + (o.PeA / 1000).ToString("F0", Inv) + " × " + (o.ApA / 1000).ToString("F0", Inv) + " km, " + o.inclination.ToString("F1", Inv) + "°";
+                    FlightLogger.Event("Start na orbitę: " + AutoOrbitInfo + ", Δv zostało " + (StockDeltaV.TotalVacFrom(aoLastStage, out double rest) ? rest.ToString("F0", Inv) : "?") + " m/s");
+                    ScreenMessages.PostScreenMessage("Na orbicie: " + AutoOrbitInfo, 6f, ScreenMessageStyle.UPPER_CENTER);
+                    SeparatePayload();
+                    return;
+                }
+                if (o.eccentricity >= 1 || vessel.altitude < atmTop * 0.6) { aoPhase = AO.Failed; AutoOrbitInfo = "wznoszenie przerwane nisko – rakieta nie dała rady"; FlightLogger.Event("Start na orbitę: " + AutoOrbitInfo); return; }
+                FlightLogger.Event("Start na orbitę: MechJeb skończył przy " + (o.PeA / 1000).ToString("F0", Inv) + " × " + (o.ApA / 1000).ToString("F0", Inv) + " km – domykam orbitę");
+                aoPhase = AO.Finish;
+                // 1.47.3 (lot 27.11 15:28): Blok I wypalony przy −562 × 193 km, tuż za apogeum. Domykanie czekało na NASTĘPNE
+                // apogeum (za ~80 min, po drodze atmosfera) – statek spadł, choć KTDU miało 386 m/s. Teraz: tor suborbitalny
+                // i rakieta pusta → od razu oddzielenie statku i domykanie jego silnikiem; ОДУ-1 natychmiast, gdy już po apogeum.
+                if (o.PeA < atmTop && aoLastStage > 0 && vessel.currentStage == aoLastStage && (fuelOut || EngineThrustKN() < 0.01 && !RocketHasFuel()))
+                {
+                    FlightLogger.Event("Start na orbitę: rakieta bez paliwa na torze suborbitalnym – oddzielam statek, orbitę domknie jego silnik (od razu)");
+                    SeparatePayload();
+                    aoFinishAfterSep = true;
+                    return;
+                }
+                double incT = Math.Abs(o.inclination - aoInc) < 1.0 ? o.inclination : aoInc;
+                StartManeuver(aoAlt, aoAp, incT);
+                return;
+            }
+            if (aoPhase == AO.Finish)
+            {
+                if (aoFinishAfterSep)
+                {
+                    AutoOrbitInfo = "oddzielanie statku – potem domknięcie orbity jego silnikiem";
+                    if (!double.IsNaN(sepPayloadUT) || vessel.currentStage >= aoLastStage) return;
+                    aoFinishAfterSep = false; mUrgent = true;
+                    StartManeuver(aoAlt, aoAp, Math.Abs(o.inclination - aoInc) < 1.0 ? o.inclination : aoInc);
+                    return;
+                }
+                AutoOrbitInfo = "domykanie orbity: " + ManeuverInfo;
+                if (mph == MPh.Done)
+                {
+                    aoPhase = AO.Done; AutoOrbitInfo = "na orbicie " + (o.PeA / 1000).ToString("F0", Inv) + " × " + (o.ApA / 1000).ToString("F0", Inv) + " km, " + o.inclination.ToString("F1", Inv) + "°";
+                    FlightLogger.Event("Start na orbitę: " + AutoOrbitInfo);
+                    ScreenMessages.PostScreenMessage("Na orbicie: " + AutoOrbitInfo, 6f, ScreenMessageStyle.UPPER_CENTER);
+                    SeparatePayload();
+                }
+            }
+        }
+    }
+}
