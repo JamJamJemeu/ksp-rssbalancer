@@ -1486,6 +1486,10 @@ namespace RSSBalancer
             VesselCleaner.Show = GUILayout.Toggle(VesselCleaner.Show, " Sprzątanie statków – wyszukiwanie, zaznaczanie wielu i usuwanie (odłamki, asteroidy…)");
             bool cdw = GUILayout.Toggle(CountdownWindow.Show, " Pulpit odliczania – na co program czeka i ile zostało (start, impuls, wejście w atmosferę)");
             if (cdw != CountdownWindow.Show) CountdownWindow.Show = cdw;
+            bool dks = GUILayout.Toggle(DockingScreen.Show, " Pulpit zbliżenia «КУРС» – kamera portu z celownikiem ВСК, Д / Д', kąty, wykres Д–Д' (sam się pokazuje przy celu < 20 km)");
+            if (dks != DockingScreen.Show) DockingScreen.Show = dks;
+            bool pum = GUILayout.Toggle(ArmPanel.Show, " Pulpit manipulatora (ПУМ) – przeguby, położenia, chwytak i jego kamera (gdy statek ma ramię)");
+            if (pum != ArmPanel.Show) ArmPanel.Show = pum;
             bool pa3 = GUILayout.Toggle(Pa3Plotter.Show, " Planszet ПА-3 – mapa: pas, krąg, ścieżka 19° i ślad lotu");
             if (pa3 != Pa3Plotter.Show) Pa3Plotter.Show = pa3;
             bool us = GUILayout.Toggle(AirspeedIndicator.Show, " Prędkościomierz УС – prędkość przyrządowa w km/h albo węzłach (podejście i lądowanie)");
