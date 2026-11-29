@@ -19,7 +19,7 @@ namespace RSSBalancer
         public readonly string Title;
         private readonly string file;
         private readonly bool defaultShow;
-        private bool loaded, show;
+        private bool loaded, show, dirty;   // dirty: okno przesunięte, zapis przy puszczeniu myszy
         private ConfigNode node;
         private readonly List<KeyValuePair<string, string>> extra = new List<KeyValuePair<string, string>>();
 
@@ -81,6 +81,7 @@ namespace RSSBalancer
 
         public void Save()
         {
+            dirty = false;
             try
             {
                 ConfigNode n = new ConfigNode();
@@ -109,18 +110,24 @@ namespace RSSBalancer
         {
             Load();
             LastFrame = Time.frameCount;
-            bool moved = r.x != Rect.x || r.y != Rect.y;
+            if (r.x != Rect.x || r.y != Rect.y) dirty = true;
             Rect = r;
-            if (moved && Event.current != null && Event.current.type == EventType.MouseUp) Save();
+            SaveIfReleased();
             return Rect;
         }
 
         /// <summary>Po GUI.Window: przyjmuje nowe położenie i zapisuje je po puszczeniu myszy.</summary>
         public void Moved(Rect r)
         {
-            if (r.x == Rect.x && r.y == Rect.y) return;
-            Rect.x = r.x; Rect.y = r.y;
-            if (Event.current != null && Event.current.type == EventType.MouseUp) Save();
+            if (r.x != Rect.x || r.y != Rect.y) { Rect.x = r.x; Rect.y = r.y; dirty = true; }
+            SaveIfReleased();
+        }
+
+        // Przesunięcie kończy się zwykle w zdarzeniu bez zmiany prostokąta (ostatni MouseDrag już go ustawił),
+        // więc pamiętamy „przesunięte” i zapisujemy przy pierwszym MouseUp – nie przy każdym ruchu myszy.
+        private void SaveIfReleased()
+        {
+            if (dirty && Event.current != null && Event.current.type == EventType.MouseUp) { dirty = false; Save(); }
         }
     }
 
