@@ -289,9 +289,9 @@ namespace RSSBalancer
 
         // ------------------------------------------------------------------ GUI
 
-        private const float GroupsY = 142f;
-        private float GroupH { get { return Math.Max(262f, 18f + joints.Count * 34f + 64f); } }
-        private float WinH { get { return GroupsY + GroupH + 12f + 44f + 26f; } }
+        private const float GroupsY = 144f;
+        private float GroupH { get { return Math.Max(308f, 40f + joints.Count * 36f + 110f); } }
+        private float WinH { get { return GroupsY + GroupH + 10f + 64f + 10f; } }
 
         private void OnGUI()
         {
@@ -331,55 +331,60 @@ namespace RSSBalancer
         private void DrawWindow(int id)
         {
             float H = WinH;
-            Rect plate = Ap28Skin.Frame(new Rect(0, 0, W, H));
+            An28Skin.Background(new Rect(0, 0, W, H));
             Color G = Ap28Skin.Phos, GD = Ap28Skin.PhosDim;
             ModuleAnimateGeneric arm = ArmAnim();
             bool armed = arm == null || arm.animTime > 0.99f;
             string st = grapple != null ? grapple.state ?? "" : "";
             bool caught = st.StartsWith("Grappled");
             bool loose = caught && grapple.IsLoose();
+            bool allLocked = AllLocked();
 
-            // ---- tytuł i lampki
-            GUI.Label(new Rect(plate.x + 20, plate.y + 10, 260, 22), Ap28Skin.Spaced("МАНИПУЛЯТОР"), Ap28Skin.Text(14, Ap28Skin.Ink, TextAnchor.MiddleLeft));
-            string[] an = { "ВЗВЕДЁН", "ГОТОВ", "ЗАХВАТ", "СВОБОДНО", "ЗАМКИ" };
-            Ap28Skin.Lens[] al = { Ap28Skin.Lens.Green, Ap28Skin.Lens.Green, Ap28Skin.Lens.Green, Ap28Skin.Lens.Amber, Ap28Skin.Lens.Cyan };
-            bool[] ao = { armed && grapple != null, st == "Ready" && armed, caught, loose, AllLocked() };
-            float ax = plate.xMax - 40 - an.Length * 66;
-            for (int i = 0; i < an.Length; i++) Ap28Skin.Ann(new Rect(ax + i * 66, plate.y + 12, 60, 18), an[i], al[i], ao[i]);
-            if (Ap28Skin.Rock(new Rect(plate.xMax - 32, plate.y + 12, 20, 18), "X", false)) Show = false;
-
-            // ---- pas klawiszy (jak rząd АП / ГОРИЗОНТ / КУРС … w AP-28): położenia z cfg + stałe funkcje
-            int nk = poses.Count + 5;
-            Ap28Skin.Group(new Rect(24, 58, W - 48, 74), "");
-            float kw = (W - 48 - 16 - (nk - 1) * 8) / nk;
-            float kx = 32;
-            for (int i = 0; i < poses.Count; i++, kx += kw + 8)
-                if (Ap28Skin.Key(new Rect(kx, 66, kw, 42), poses[i].ru, Ap28Skin.Lens.Amber, runPose == poses[i], true, poses[i].pl)) StartPose(poses[i]);
-            if (Ap28Skin.Key(new Rect(kx, 66, kw, 42), "СТОП", Ap28Skin.Lens.Orange, false, true, "Stop")) StopAll();
-            kx += kw + 8;
-            if (Ap28Skin.Key(new Rect(kx, 66, kw, 42), "ВЗВОД", Ap28Skin.Lens.Green, armed && grapple != null, grapple != null && arm != null && !caught, armed ? "Rozbrój" : "Uzbrój")) arm.Toggle();
-            kx += kw + 8;
-            if (Ap28Skin.Key(new Rect(kx, 66, kw, 42), "РАСЦЕП", Ap28Skin.Lens.Red, caught, caught, "Puść"))
+            // ---- płyta 1: sekcje jak w An-28 (АВТОТРИМ | ПИТАНИЕ | …): położenia, stop, chwytak, przegub, zamki
+            An28Skin.Panel(new Rect(10, 10, 680, 124), null);
+            if (Ap28Skin.Rock(new Rect(672, 4, 16, 14), "X", false)) Show = false;
+            float top = 20, bot = 126;
+            // ПОЛОЖЕНИЕ: lampka nad każdym przyciskiem (świeci, gdy to położenie jest wykonywane)
+            float secW = Math.Max(160f, poses.Count * 80f);
+            An28Skin.Label(new Rect(20, top, secW, 14), L("ПОЛОЖЕНИЕ", "POŁOŻENIE"), 11);
+            for (int i = 0; i < poses.Count; i++)
+            {
+                float cx = 20 + secW / poses.Count * (i + 0.5f);
+                An28Skin.Lamp(new Vector2(cx, 50), 8, An28Skin.LampAmber, runPose == poses[i], null);
+                if (An28Skin.RoundButton(new Vector2(cx, 84), 16, Ru ? poses[i].ru : poses[i].pl)) StartPose(poses[i]);
+            }
+            float x0 = 20 + secW;
+            An28Skin.Divider(x0, top, bot);
+            // СТОП
+            An28Skin.Label(new Rect(x0, top, 90, 14), L("СТОП", "STOP"), 11);
+            if (An28Skin.RoundButton(new Vector2(x0 + 45, 74), 20, null, new Color(0.55f, 0.12f, 0.08f))) StopAll();
+            x0 += 90; An28Skin.Divider(x0, top, bot);
+            // СХВАТ: przełącznik uzbrojenia + lampka ЗАХВАТ + przycisk РАСЦЕП
+            An28Skin.Label(new Rect(x0, top, 200, 14), L("СХВАТ", "CHWYTAK"), 11);
+            bool na = An28Skin.Toggle(new Vector2(x0 + 36, 78), armed, L("ВЗВЕД.", "UZBR."), L("СНЯТ", "ROZBR."), null, grapple != null && arm != null && !caught);
+            if (na != armed && arm != null) arm.Toggle();
+            An28Skin.Lamp(new Vector2(x0 + 100, 62), 11, An28Skin.LampGreen, caught, L("ЗАХВАТ", "CHWYT"));
+            if (An28Skin.RoundButton(new Vector2(x0 + 160, 72), 15, L("РАСЦЕП", "PUŚĆ"), null, caught))
             {
                 if (st.Contains("same vessel")) grapple.ReleaseSameVessel(); else grapple.Release();
             }
-            kx += kw + 8;
-            if (Ap28Skin.Key(new Rect(kx, 66, kw, 42), "ШАРНИР", Ap28Skin.Lens.Amber, loose, caught, loose ? "Luźny" : "Sztywny"))
-            {
-                if (loose) grapple.LockPivot(); else grapple.SetLoose();
-            }
-            kx += kw + 8;
-            if (Ap28Skin.Key(new Rect(kx, 66, kw, 42), "ЗАМКИ", Ap28Skin.Lens.Cyan, AllLocked(), true, "Zamki"))
-            {
-                bool lockAll = !AllLocked();
-                runPose = null;
-                foreach (Joint j in joints) if (lockAll) Lock(j); else Unlock(j);
-            }
+            x0 += 200; An28Skin.Divider(x0, top, bot);
+            // ШАРНИР
+            An28Skin.Label(new Rect(x0, top, 90, 14), L("ШАРНИР", "PRZEGUB"), 11);
+            bool nl = An28Skin.Toggle(new Vector2(x0 + 45, 78), loose, L("СВОБОД.", "LUŹNY"), L("ЖЁСТКО", "SZTYWNY"), null, caught);
+            if (nl != loose) { if (nl) grapple.SetLoose(); else grapple.LockPivot(); }
+            x0 += 90; An28Skin.Divider(x0, top, bot);
+            // ЗАМКИ
+            float zw = 680 - (x0 - 10) - 6;
+            An28Skin.Label(new Rect(x0, top, zw, 14), L("ЗАМКИ", "ZAMKI"), 11);
+            bool nz = An28Skin.Toggle(new Vector2(x0 + zw * 0.35f, 78), allLocked, L("ВКЛ", "WŁ"), L("ОТКЛ", "WYŁ"));
+            if (nz != allLocked) { runPose = null; foreach (Joint j in joints) if (nz) Lock(j); else Unlock(j); }
+            An28Skin.Lamp(new Vector2(x0 + zw * 0.78f, 62), 9, An28Skin.LampAmber, allLocked, null);
 
-            // ---- kamera chwytaka
+            // ---- płyta 2: kamera chwytaka
             float gh = GroupH;
-            Ap28Skin.Group(new Rect(24, GroupsY, 312, gh), L("КАМЕРА СХВАТА", "KAMERA CHWYTAKA"));
-            Rect tvr = new Rect(36, GroupsY + 16, TvW, TvH);
+            An28Skin.Panel(new Rect(10, GroupsY, 330, gh), L("КАМЕРА СХВАТА", "KAMERA CHWYTAKA"), true);
+            Rect tvr = new Rect(31, GroupsY + 30, TvW, TvH);
             DockingScreen.Tube(px, tvr, tv, tvOn && grapple != null);
             GUI.BeginGroup(tvr);
             Rect lr = new Rect(0, 0, TvW, TvH);
@@ -389,46 +394,46 @@ namespace RSSBalancer
             if (grapple == null) { sTvC.normal.textColor = GD; GUI.Label(new Rect(0, TvH / 2 + 20, TvW, 14), L("НЕТ СХВАТА", "BRAK CHWYTAKA"), sTvC); }
             else if (!tvOn || tv == null || !tv.Ok) { sTvR.normal.textColor = GD; GUI.Label(new Rect(TvW - 168, TvH - 18, 160, 14), tv != null && tv.Error != null ? "ТВ: " + tv.Error : L("ТВ ВЫКЛ", "TV WYŁ."), sTvR); }
             GUI.EndGroup();
-            float bw = (TvW - 12) / 3f, by = tvr.yMax + 12;
-            for (int i = 0; i < Fovs.Length; i++)
-                if (Ap28Skin.Btn(new Rect(36 + i * (bw + 6), by, bw, 26), Fovs[i].ToString("0", Inv) + "°", zoom == i)) { zoom = i; Save(); }
-            if (Ap28Skin.Btn(new Rect(36 + 2 * (bw + 6), by, bw, 26), "ТВ", tvOn)) tvOn = !tvOn;
+            float ky = tvr.yMax + 50;
+            int z2 = An28Skin.Knob(new Vector2(120, ky), 18, new[] { "60°", "25°" }, zoom, L("ПОЛЕ ЗРЕНИЯ", "POLE WIDZENIA"));
+            if (z2 != zoom) { zoom = z2; Save(); }
+            bool nt = An28Skin.Toggle(new Vector2(250, ky - 2), tvOn, L("ВКЛ", "WŁ"), L("ОТКЛ", "WYŁ"), "ТВ");
+            if (nt != tvOn) tvOn = nt;
 
-            // ---- przeguby: nazwa, bęben kąta, kąt zadany, kołyski ◄ ■ ►, lampka zamka
-            float gx = 348, gw = W - 24 - gx;
-            Ap28Skin.Group(new Rect(gx, GroupsY, gw, gh), L("ЗВЕНЬЯ · УГОЛ / ЗАДАН.", "PRZEGUBY · KĄT / ZADANY"));
-            GUIStyle sn = Ap28Skin.Text(10, Ap28Skin.Ink, TextAnchor.MiddleLeft);
+            // ---- płyta 3: przeguby + pokrętło prędkości
+            float gx = 350, gw = 340;
+            An28Skin.Panel(new Rect(gx, GroupsY, gw, gh), L("ЗВЕНЬЯ · УГОЛ / ЗАДАН.", "PRZEGUBY · KĄT / ZADANY"), true);
+            GUIStyle sn = Ap28Skin.Text(10, An28Skin.Ink, TextAnchor.MiddleLeft);
             GUIStyle stg = Ap28Skin.Text(11, Ap28Skin.StatusText, TextAnchor.MiddleRight, true);
             for (int i = 0; i < joints.Count; i++)
             {
                 Joint j = joints[i];
                 if (j.servo == null) continue;
-                float y = GroupsY + 18 + i * 34;
-                GUI.Label(new Rect(gx + 8, y + 4, 92, 20), Ru ? j.ru : j.pl, sn);
+                float y = GroupsY + 36 + i * 36;
+                GUI.Label(new Rect(gx + 14, y + 4, 92, 20), Ru ? j.ru : j.pl, sn);
                 string ang = Mathf.Clamp(Mathf.Round(j.servo.currentAngle), -999f, 999f).ToString("+000;-000", Inv);
-                Ap28Skin.Counter(gx + 102, y, ang, 12f, 20f);
-                GUI.Label(new Rect(gx + 166, y + 4, 44, 20), j.servo.targetAngle.ToString("+0;-0", Inv), stg);
+                Ap28Skin.Counter(gx + 106, y, ang, 12f, 20f);
+                GUI.Label(new Rect(gx + 168, y + 4, 42, 20), j.servo.targetAngle.ToString("+0;-0", Inv), stg);
                 if (Ap28Skin.Rock(new Rect(gx + 216, y + 5, 22, 18), "◄", true)) j.hold = -1;
                 if (Ap28Skin.Rock(new Rect(gx + 240, y + 5, 22, 18), "■", false)) { runPose = null; SetTarget(j, j.servo.currentAngle); }
                 if (Ap28Skin.Rock(new Rect(gx + 264, y + 5, 22, 18), "►", true)) j.hold = 1;
                 bool locked = j.servo.servoIsLocked;
-                if (Ap28Skin.Ann(new Rect(gx + 292, y + 5, 26, 18), "З", Ap28Skin.Lens.Cyan, locked, true))
+                if (An28Skin.Lamp(new Vector2(gx + 308, y + 14), 8, An28Skin.LampAmber, locked, null, true))
                 { if (locked) Unlock(j); else { runPose = null; Lock(j); } }
             }
-            float sy = GroupsY + gh - 48;
-            float sw = (gw - 16 - 8) / 3f;
-            string[] sp = { "ТОЧНО", "НОРМ", "БЫСТРО" };
-            for (int i = 0; i < 3; i++)
-                if (Ap28Skin.Btn(new Rect(gx + 8 + i * (sw + 4), sy, sw, 26), sp[i], speed == i)) { speed = i; Save(); }
-            GUI.Label(new Rect(gx, sy + 28, gw, 12), Ap28Skin.Spaced(L("СКОРОСТЬ ПРИВОДОВ ", "PRĘDKOŚĆ NAPĘDÓW ") + Speeds[speed].ToString("0", Inv) + " °/С"),
-                Ap28Skin.Text(9, new Color(Ap28Skin.Ink.r, Ap28Skin.Ink.g, Ap28Skin.Ink.b, 0.8f), TextAnchor.MiddleCenter));
+            float sy = GroupsY + gh - 58;
+            An28Skin.HDivider(gx + 14, gx + gw - 14, sy - 56);
+            int ns = An28Skin.Knob(new Vector2(gx + gw / 2, sy), 18, new[] { "2", "10", "30" }, speed, L("СКОРОСТЬ ПРИВОДОВ, °/С", "PRĘDKOŚĆ NAPĘDÓW, °/S"));
+            if (ns != speed) { speed = ns; Save(); }
 
-            // ---- bursztynowy wyświetlacz stanu
+            // ---- płyta 4: bursztynowy wyświetlacz stanu
+            float py = GroupsY + gh + 10;
+            An28Skin.Panel(new Rect(10, py, 680, 64), null);
             string l1 = string.IsNullOrEmpty(seqMsg) ? L("ГОТОВ К РАБОТЕ", "GOTOWY DO PRACY") : seqMsg;
             string gs = grapple == null ? L("НЕТ СХВАТА", "BRAK CHWYTAKA") : caught ? (loose ? L("ЗАХВАТ · СВОБОДНО", "CHWYCONY · LUŹNY") : L("ЗАХВАТ", "CHWYCONY")) : armed ? L("ВЗВЕДЁН", "UZBROJONY") : L("НЕ ВЗВЕДЁН", "ROZBROJONY");
-            string l2 = L("СХВАТ ", "CHWYTAK ") + gs + "   Д " + (double.IsNaN(hitDist) ? "—" : hitDist.ToString("0.00", Inv) + " М") + "   " + L("ЗАМКИ ", "ZAMKI ") + (AllLocked() ? L("ВКЛ", "WŁ") : L("СНЯТЫ", "ZDJĘTE"));
-            Ap28Skin.Status(new Rect(24, GroupsY + gh + 12, W - 48, 44), (l1 + "\n" + l2).ToUpperInvariant());
-            GUI.DragWindow(new Rect(0, 0, W, 44));
+            string l2 = L("СХВАТ ", "CHWYTAK ") + gs + "   Д " + (double.IsNaN(hitDist) ? "—" : hitDist.ToString("0.00", Inv) + " М") + "   " + L("ЗАМКИ ", "ZAMKI ") + (allLocked ? L("ВКЛ", "WŁ") : L("СНЯТЫ", "ZDJĘTE"));
+            Ap28Skin.Status(new Rect(26, py + 10, 648, 44), (l1 + "\n" + l2).ToUpperInvariant());
+            GUI.DragWindow(new Rect(0, 0, W, 10));
         }
 
         private bool AllLocked() { foreach (Joint j in joints) if (j.servo != null && !j.servo.servoIsLocked) return false; return joints.Count > 0; }

@@ -20,7 +20,7 @@ namespace RSSBalancer
     public class DockingScreen : MonoBehaviour
     {
         private const int WindowId = 0x52535357;
-        private const float W = 700f, H = 438f;
+        private const float W = 700f, H = 466f;
         private const float TvW = 288f, TvH = 216f;
         private const double MaxRange = 20000;
         private static bool show = true, loaded;
@@ -287,25 +287,15 @@ namespace RSSBalancer
         {
             Vessel v = FlightGlobals.ActiveVessel;
             if (v == null || !has) return;
-            Rect plate = Ap28Skin.Frame(new Rect(0, 0, W, H));
+            An28Skin.Background(new Rect(0, 0, W, H));
             Color G = Ap28Skin.Phos, GD = Ap28Skin.PhosDim, Y = new Color(1f, 0.84f, 0.25f), R = new Color(1f, 0.35f, 0.3f);
             float fov = Fovs[zoom];
             bool tooFast = closing > VHi(Dr);
             bool blink = (Time.realtimeSinceStartup % 1f) < 0.5f;
 
-            // ---- tytuł i lampki sygnalizacji (jak pasek ДЕМПФ / ОПАСН.ВЫС. w AP-28)
-            GUI.Label(new Rect(plate.x + 20, plate.y + 10, 260, 22), Ap28Skin.Spaced("СБЛИЖЕНИЕ · КУРС"), Ap28Skin.Text(13, Ap28Skin.Ink, TextAnchor.MiddleLeft));
-            string[] an = { "ЦЕЛЬ", "ПРИЧАЛ", "КАСАНИЕ", "СЦЕПКА", "СКОРОСТЬ", "РАССОГЛ." };
-            Ap28Skin.Lens[] al = { Ap28Skin.Lens.Green, Ap28Skin.Lens.Green, Ap28Skin.Lens.Amber, Ap28Skin.Lens.Green, Ap28Skin.Lens.Red, Ap28Skin.Lens.Red };
-            bool[] ao = { true, Dr < 50, Dr < 1.0 || docked, docked, tooFast && blink, Math.Abs(phi) > 5 || Math.Abs(psi) > 5 };
-            float ax = plate.xMax - 40 - an.Length * 56;
-            for (int i = 0; i < an.Length; i++) Ap28Skin.Ann(new Rect(ax + i * 56, plate.y + 12, 50, 18), an[i], al[i], ao[i]);
-            if (Ap28Skin.Rock(new Rect(plate.xMax - 32, plate.y + 12, 20, 18), "X", false)) Show = false;
-
-            // ---- grupa TV · ВСК
-            Rect gTv = new Rect(24, 62, 312, 294);
-            Ap28Skin.Group(gTv, L("ТВ · ВСК", "TV · ВСК"));
-            Rect tvr = new Rect(36, 76, TvW, TvH);
+            // ---- płyta 1: telewizor ВСК, pokrętło pola widzenia, przełącznik TV
+            An28Skin.Panel(new Rect(10, 10, 330, 368), L("ТВ · ВСК", "TV · ВСК"), true);
+            Rect tvr = new Rect(31, 38, TvW, TvH);
             Tube(px, tvr, tv, tvOn);
             GUI.BeginGroup(tvr);
             Rect lr = new Rect(0, 0, TvW, TvH);
@@ -336,31 +326,39 @@ namespace RSSBalancer
                 GUI.Label(new Rect(TvW - 168, TvH - 18, 160, 14), tv != null && tv.Error != null ? "ТВ: " + tv.Error : L("ТВ ВЫКЛ", "TV WYŁ."), sTvR);
             }
             GUI.EndGroup();
-            // klawisze pola widzenia (bursztyn – wybrane świeci) i TV (zieleń)
-            float kw = (TvW - 18) / 4f;
-            for (int i = 0; i < 3; i++)
-                if (Ap28Skin.Key(new Rect(36 + i * (kw + 6), 300, kw, 40), Fovs[i].ToString("0", Inv) + "°", Ap28Skin.Lens.Amber, zoom == i)) { zoom = i; Save(); }
-            if (Ap28Skin.Key(new Rect(36 + 3 * (kw + 6), 300, kw, 40), "ТВ", Ap28Skin.Lens.Green, tvOn)) tvOn = !tvOn;
+            An28Skin.HDivider(24, 326, 266);
+            int nz = An28Skin.Knob(new Vector2(120, 318), 18, new[] { "60°", "20°", "6°" }, zoom, L("ПОЛЕ ЗРЕНИЯ", "POLE WIDZENIA"));
+            if (nz != zoom) { zoom = nz; Save(); }
+            bool nt = An28Skin.Toggle(new Vector2(250, 316), tvOn, L("ВКЛ", "WŁ"), L("ОТКЛ", "WYŁ"), "ТВ");
+            if (nt != tvOn) tvOn = nt;
 
-            // ---- prawa kolumna: liczniki bębenkowe w grupach
-            float cx = 348, cw = 328;
-            Ap28Skin.Group(new Rect(cx, 62, cw, 74), L("ДАЛЬНОСТЬ · СКОРОСТЬ", "ODLEGŁOŚĆ · PRĘDKOŚĆ"));
-            Counters(cx, 78, cw, new[] { Dist5(Dr), Signed(closing, 2) }, new[] { Dr < 1000 ? "Д, М" : "Д, КМ", "Д', М/С" }, 14f, 26f);
-            Ap28Skin.Group(new Rect(cx, 148, cw, 66), L("БОК. СМЕЩ. · СКОРОСТЬ", "PRZESUNIĘCIE · PRĘDKOŚĆ BOK."));
-            Counters(cx, 162, cw, new[] { Signed(x, 1), Signed(y, 1), Signed(vx, 2), Signed(vy, 2) }, new[] { "X, М", "Y, М", "VX, М/С", "VY, М/С" }, 11f, 20f);
-            Ap28Skin.Group(new Rect(cx, 226, cw, 66), L("РАССОГЛАСОВАНИЕ", "NIEWSPÓŁOSIOWOŚĆ"));
-            Counters(cx, 240, cw, new[] { Signed(phi, 1), Signed(psi, 1), tgtIsPort ? Signed(gam, 0) : "----" }, new[] { "φ, °", "ψ, °", "γ, °" }, 11f, 20f);
-            Rect ph = new Rect(cx + 10, 318, cw - 20, 32);
-            Ap28Skin.Group(new Rect(cx, 304, cw, 52), L("ГРАФИК Д'(Д)", "WYKRES Д'(Д)"));
+            // ---- płyta 2: lampki stanu i odległość / prędkość
+            An28Skin.Panel(new Rect(350, 10, 340, 176), "КУРС");
+            Ap28Skin.Ann(new Rect(560, 18, 50, 16), "СКОРОСТЬ", Ap28Skin.Lens.Red, tooFast && blink);
+            Ap28Skin.Ann(new Rect(616, 18, 50, 16), "РАССОГЛ.", Ap28Skin.Lens.Red, Math.Abs(phi) > 5 || Math.Abs(psi) > 5);
+            if (Ap28Skin.Rock(new Rect(672, 4, 16, 14), "X", false)) Show = false;
+            string[] ln = { "ЦЕЛЬ", "ПРИЧАЛ", "КАСАНИЕ", "СЦЕПКА" };
+            Color[] lc = { An28Skin.LampGreen, An28Skin.LampGreen, An28Skin.LampAmber, An28Skin.LampGreen };
+            bool[] lo = { true, Dr < 50, Dr < 1.0 || docked, docked };
+            for (int i = 0; i < 4; i++) An28Skin.Lamp(new Vector2(392 + i * 85, 60), 12, lc[i], lo[i], ln[i]);
+            Counters(350, 106, 340, new[] { Dist5(Dr), Signed(closing, 2) }, new[] { Dr < 1000 ? "Д, М" : "Д, КМ", "Д', М/С" }, 14f, 26f);
+
+            // ---- płyta 3: przesunięcia boczne i niewspółosiowość
+            An28Skin.Panel(new Rect(350, 196, 340, 182), L("СМЕЩ. · РАССОГЛ.", "PRZESUN. · OŚ"));
+            Counters(350, 228, 340, new[] { Signed(x, 1), Signed(y, 1), Signed(vx, 2), Signed(vy, 2) }, new[] { "X, М", "Y, М", "VX, М/С", "VY, М/С" }, 11f, 20f);
+            An28Skin.HDivider(364, 676, 290);
+            Counters(350, 304, 340, new[] { Signed(phi, 1), Signed(psi, 1), tgtIsPort ? Signed(gam, 0) : "----" }, new[] { "φ, °", "ψ, °", "γ, °" }, 11f, 20f);
+
+            // ---- płyta 4: wykres fazowy i bursztynowy wyświetlacz
+            An28Skin.Panel(new Rect(10, 388, 680, 68), null);
+            Rect ph = new Rect(26, 400, 236, 44);
             Phase(ph, G, GD, Y);
-
-            // ---- bursztynowy wyświetlacz stanu
             string corr = closing > VHi(Dr) ? L("ВЫШЕ КОРИДОРА", "ZA SZYBKO") : closing < VLo(Dr) ? L("НИЖЕ КОРИДОРА", "ZA WOLNO") : L("КОРИДОР НОРМА", "KORYTARZ OK");
-            string st = (tgtIsPort ? L("УЗЕЛ ", "PORT ") : L("ЦЕЛЬ ", "CEL ")) + Trunc(tgtName, 22) + "   Д " + Dist(Dr) + "   Д' " + closing.ToString("+0.00;-0.00", Inv) + " М/С\n"
-                      + "ω " + Signed(wx, 2) + " " + Signed(wy, 2) + " " + Signed(wz, 2) + " °/С     " + corr;
-            Ap28Skin.Status(new Rect(24, 370, W - 48, 44), st.ToUpperInvariant());
+            string st = (tgtIsPort ? L("УЗЕЛ ", "PORT ") : L("ЦЕЛЬ ", "CEL ")) + Trunc(tgtName, 18) + "  Д " + Dist(Dr) + "\n"
+                      + "ω " + Signed(wx, 2) + " " + Signed(wy, 2) + " " + Signed(wz, 2) + "  " + corr;
+            Ap28Skin.Status(new Rect(278, 400, 396, 44), st.ToUpperInvariant());
 
-            GUI.DragWindow(new Rect(0, 0, W, 44));
+            GUI.DragWindow(new Rect(0, 0, W, 34));
         }
 
         private static string Trunc(string s, int n) { if (string.IsNullOrEmpty(s)) return ""; return s.Length > n ? s.Substring(0, n - 1) + "…" : s; }
