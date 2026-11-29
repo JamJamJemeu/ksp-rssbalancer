@@ -19,6 +19,7 @@ namespace RSSBalancer
     public class BuranCrt : MonoBehaviour
     {
         private static readonly WindowPrefs P = new WindowPrefs("Wyświetlacz Burana (CRT)", "crt.cfg", new Rect(80, 120, 440, 400), false);
+        private const int WindowId = 0x42D4A1;
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         public static bool Show { get { return P.Show; } set { P.Show = value; } }
@@ -40,7 +41,7 @@ namespace RSSBalancer
                 lblC = new GUIStyle(lbl) { alignment = TextAnchor.MiddleCenter };
                 big = new GUIStyle(lbl) { fontSize = 16 };
             }
-            P.Moved(GUI.Window(0x42D4A1, P.Place(440, 400), DrawWindow, "Buran – wyświetlacz (CRT)"));
+            P.Moved(GUI.Window(WindowId, P.Place(440, 400), DrawWindow, "Buran – wyświetlacz (CRT)"));
         }
 
         // ------------------------------------------------------------------ rysowanie

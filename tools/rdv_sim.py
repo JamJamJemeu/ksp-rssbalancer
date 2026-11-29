@@ -1,4 +1,4 @@
-# Symulacja offline automatu spotkania (Rendezvous.cs) – 2D, dwa ciała, skończone impulsy jak AxisBurn.
+# Symulacja offline automatu spotkania (Program/FlightProgramRunner.Rendezvous.cs) – 2D, dwa ciała, skończone impulsy jak AxisBurn.
 import math, sys
 MU=3.986004418e14; R=6371000.0
 def per(a): return 2*math.pi*math.sqrt(a**3/MU)

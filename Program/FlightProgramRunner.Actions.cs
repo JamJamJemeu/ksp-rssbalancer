@@ -27,7 +27,7 @@ namespace RSSBalancer
                 string key = v.name, val = v.value.Trim();
                 try
                 {
-                    if (ExecuteBlock(key, val, n)) continue;      // klocki (Blocks.cs)
+                    if (ExecuteBlock(key, val, n)) continue;      // klocki (FlightProgramRunner.Blocks.cs)
                     if (key == "throttle")
                     {
                         float t = (float)Num(val, -1);
