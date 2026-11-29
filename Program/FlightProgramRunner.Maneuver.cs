@@ -29,7 +29,6 @@ namespace RSSBalancer
         private double mComboRa, mPe, mAp, mInc, mRhi, mBurnUT = double.NaN, mLastDv = double.MaxValue, mWarpedFor = double.NaN;
         private bool mBi;
         public string ManeuverInfo = "";
-        public bool ManeuverDone { get { return mph == MPh.Done; } }
 
         private double Mu { get { return vessel.mainBody.gravParameter; } }
         private double AccelNow() { double t = EngineThrustKN(); return t > 1 ? t / vessel.totalMass : 2.0; }

@@ -284,8 +284,6 @@ namespace RSSBalancer
         public bool SiteKnown { get { return siteSet; } }
         public double SiteLatD { get { return siteLat; } }
         public double SiteLonD { get { return siteLon; } }
-        public bool RunwayKnown { get { return rwySet; } }
-        public double RunwayAlt { get { return rwyAlt; } }
         public bool ApproachActive { get { return approachOn; } }
         public string ApproachPhase { get { return approachPhase; } }
         public bool EntryActive { get { return entryGuide && vessel != null && vessel.mainBody.atmosphere && vessel.altitude < vessel.mainBody.atmosphereDepth; } }

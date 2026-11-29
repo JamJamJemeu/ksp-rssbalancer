@@ -58,9 +58,6 @@ namespace RSSBalancer
             if (write) P.Save();
         }
 
-        private static bool Ru { get { return BalancerSettings.TelemetryRussian; } }
-        private static string L(string ru, string pl) { return Ru ? ru : pl; }
-
         private void OnDestroy() { if (tv != null) tv.Dispose(); }
 
         // ------------------------------------------------------------------ geometria

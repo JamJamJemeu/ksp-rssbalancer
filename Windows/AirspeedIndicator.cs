@@ -30,13 +30,12 @@ namespace RSSBalancer
         private Texture2D disc;
         private static Texture2D texKmh, texKt, texNeedle, texTop, cellTex;
         private GUIStyle sWin;
-        private GUIStyle sNum, sFace, sSmall, sCap, sTitle, sDrum, sCnt, sBtn;
+        private GUIStyle sNum, sFace, sCap, sTitle, sDrum, sCnt, sBtn;
         private bool styled;
 
         // kolory jak panel AP-28 (wersja „radziecka kabina”): turkusowa rama, ciemna blacha, mosiężne wkręty
         private static readonly Color Teal = new Color(0.16f, 0.45f, 0.45f), PanelC = new Color(0.115f, 0.12f, 0.13f),
-            Bezel = new Color(0.17f, 0.175f, 0.18f), BezelEdge = new Color(0.07f, 0.07f, 0.075f), GroupLine = new Color(0.42f, 0.44f, 0.44f),
-            White = new Color(0.95f, 0.95f, 0.92f), BrassC = new Color(0.80f, 0.64f, 0.30f), Orange = new Color(1f, 0.62f, 0.15f);
+            GroupLine = new Color(0.42f, 0.44f, 0.44f), White = new Color(0.95f, 0.95f, 0.92f);
 
         private void OnDestroy() { Save(); }
 
@@ -80,7 +79,6 @@ namespace RSSBalancer
             }
             sNum = SovietSkin.Style(20, White, TextAnchor.MiddleCenter); sNum.fontStyle = FontStyle.Bold;
             sFace = SovietSkin.Style(10, White, TextAnchor.MiddleCenter); sFace.fontStyle = FontStyle.Bold;
-            sSmall = SovietSkin.Style(8, new Color(0.8f, 0.8f, 0.78f), TextAnchor.MiddleCenter);
             sCap = SovietSkin.Style(10, new Color(0.85f, 0.86f, 0.84f), TextAnchor.MiddleCenter); sCap.fontStyle = FontStyle.Bold;
             sTitle = SovietSkin.Style(15, new Color(0.88f, 0.89f, 0.87f), TextAnchor.MiddleLeft); sTitle.fontStyle = FontStyle.Bold;
             sDrum = SovietSkin.Style(19, White, TextAnchor.MiddleCenter); sDrum.fontStyle = FontStyle.Bold;

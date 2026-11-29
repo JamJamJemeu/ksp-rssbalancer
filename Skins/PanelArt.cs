@@ -129,7 +129,7 @@ namespace RSSBalancer
 
         // ------------------------------------------------------------------ elementy
 
-        public static readonly Color Ink = new Color(0.902f, 0.890f, 0.839f, 0.92f), Amber = new Color(1f, 0.682f, 0.125f), CellInk = new Color(0.925f, 0.906f, 0.824f);
+        public static readonly Color Ink = new Color(0.902f, 0.890f, 0.839f, 0.92f), Amber = new Color(1f, 0.682f, 0.125f);
 
         /// <summary>Licznik bębenkowy z komórek AP-28 (cell14 / cell11) w ramce sv-ctr. Zwraca szerokość.</summary>
         public static float Counter(float x, float y, string s, bool big)

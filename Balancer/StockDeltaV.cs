@@ -62,24 +62,6 @@ namespace RSSBalancer
             return null;
         }
 
-        /// <summary>
-        /// Czas pracy grupy silników odpalanych w stage'u <paramref name="ignition"/> i odrzucanych w <paramref name="jettison"/>:
-        /// suma czasów wszystkich stage'ów, w których ta grupa pracuje (jettison &lt; stage ≤ ignition).
-        /// Np. boczne bloki Sojuza 5→4 = czas stage'u 5; rdzeń 5→3 = czas stage'u 5 + 4.
-        /// </summary>
-        public static double GroupBurnTime(int ignition, int jettison)
-        {
-            VesselDeltaV v = Current();
-            if (v == null || v.OperatingStageInfo == null) return 0.0;
-
-            double t = 0.0;
-            foreach (DeltaVStageInfo s in v.OperatingStageInfo)
-                if (s != null && s.stage > jettison && s.stage <= ignition)
-                    t += s.stageBurnTime;
-
-            return t;
-        }
-
         /// <summary>TWR na poziomie morza w stage'u startowym (najwyższy numer na liście).</summary>
         public static double LiftoffTwr()
         {

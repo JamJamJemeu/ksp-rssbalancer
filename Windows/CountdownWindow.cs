@@ -18,7 +18,6 @@ namespace RSSBalancer
         private const int WindowId = 0x52535355;
         private const float W = 430f, H = 318f;
         private static readonly WindowPrefs P = new WindowPrefs("Odliczanie", "countdown.cfg", new Rect(300, 80, W, H), true);
-        private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         private GUIStyle sWin, sPlate, sPlateR, sCap, sDrum, sDrumBig, sUnit, sAmber, sLamp, sBtn;
         private bool styled;

@@ -16,7 +16,6 @@ namespace RSSBalancer
         private static Texture2D teal, crinkle, shadow, glow, nut, knob, white;
         private static readonly Dictionary<string, Texture2D> cache = new Dictionary<string, Texture2D>();
         private static GUIStyle click;
-        private static Texture2D px;
 
         private static Color C(int rgb, float a = 1f) { return new Color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, a); }
         public static readonly Color Ink = C(0xe6e3d6), InkDim = C(0xb6b8b7);
@@ -26,7 +25,6 @@ namespace RSSBalancer
             if (teal != null) return;
             Ap28Skin.Ensure();
             white = Ap28Skin.White;
-            px = white;
             teal = TealTex();
             crinkle = Crinkle(256, 7);
             shadow = SoftRect(64, 64, 10);

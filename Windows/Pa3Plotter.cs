@@ -68,7 +68,7 @@ namespace RSSBalancer
             Grid = new Color(0.55f, 0.60f, 0.50f, 0.7f), Ink = new Color(0.10f, 0.12f, 0.35f), InkLight = new Color(0.25f, 0.30f, 0.60f, 0.8f),
             Plan = new Color(0.15f, 0.15f, 0.15f, 0.85f), Rwy = new Color(0.12f, 0.12f, 0.12f), Red = new Color(0.80f, 0.10f, 0.08f),
             Frame = new Color(0.20f, 0.22f, 0.20f), FrameLight = new Color(0.33f, 0.36f, 0.33f), Amber = new Color(1f, 0.78f, 0.30f), Green = new Color(0.55f, 0.95f, 0.55f);
-        private GUIStyle lbl, lblC, lblR, small, btn;
+        private GUIStyle lbl, lblC, small, btn;
         private const float MW = 440, MH = 440;
 
         private void OnDestroy() { Save(); }
@@ -80,7 +80,6 @@ namespace RSSBalancer
             {
                 lbl = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, wordWrap = false, padding = new RectOffset(0, 0, 0, 0) };
                 lblC = new GUIStyle(lbl) { alignment = TextAnchor.MiddleCenter };
-                lblR = new GUIStyle(lbl) { alignment = TextAnchor.MiddleRight };
                 small = new GUIStyle(lbl) { fontSize = 10 };
                 btn = new GUIStyle(GUI.skin.button) { fontSize = 11, fontStyle = FontStyle.Bold, padding = new RectOffset(2, 2, 1, 1) };
             }

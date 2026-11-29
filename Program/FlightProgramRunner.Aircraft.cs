@@ -122,7 +122,6 @@ namespace RSSBalancer
         public List<Vector2d> PatternCorners { get { return patWps; } }
         public int PatternLeg { get { return patWp; } }
         public bool PatternActive { get { return patternOn; } }
-        public bool PatternFinalActive { get { return patternOn && patFinal; } }
         public double GlideInterceptD { get { return patDInt > 0 ? patDInt : PatAlt / Math.Tan(SteepPathDeg * Math.PI / 180) + SteepPathAim; } }
         /// <summary>Próg i kierunek lądowania (wektory względem środka ciała) – dla planszetu ПА-3.</summary>
         public bool RunwayGeo(out Vector3d thr, out Vector3d dir, out double len)

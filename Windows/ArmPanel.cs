@@ -42,7 +42,6 @@ namespace RSSBalancer
         private readonly List<Pose> poses = new List<Pose>();
         private ModuleGrappleNode grapple;
         private Transform camTf;
-        private string armName = "";
         private Vessel builtFor;
         private int builtParts = -1;
         private float rebuildT;
@@ -50,7 +49,7 @@ namespace RSSBalancer
         private Pose runPose; private int runStage; private float stageT;
         private string seqMsg = "";
 
-        private GUIStyle sWin, sPlate, sPlateR, sCap, sDrum, sUnit, sLamp, sBtn, sBtnSm, sTv, sTvC, sTvR, sName;
+        private GUIStyle sWin, sBtn, sTv, sTvC, sTvR;
         private bool styled;
         private TvFeed tv;
         private bool tvOn = true;
@@ -86,7 +85,7 @@ namespace RSSBalancer
         private void Build(Vessel v)
         {
             builtFor = v; builtParts = v.parts.Count;
-            joints.Clear(); poses.Clear(); grapple = null; camTf = null; armName = ""; runPose = null;
+            joints.Clear(); poses.Clear(); grapple = null; camTf = null; runPose = null;
             ConfigNode cfg = null;
             foreach (ConfigNode n in GameDatabase.Instance.GetConfigNodes("RSSB_ARM"))
             {
@@ -99,7 +98,6 @@ namespace RSSBalancer
             }
             if (cfg != null)
             {
-                armName = cfg.GetValue(Ru ? "ru" : "pl") ?? cfg.GetValue("name") ?? "";
                 foreach (ConfigNode j in cfg.GetNodes("JOINT"))
                 {
                     string pn = Norm(j.GetValue("part"));
@@ -287,17 +285,9 @@ namespace RSSBalancer
         {
             styled = true;
             sWin = new GUIStyle();
-            sPlate = SovietSkin.Style(12, SovietSkin.Paint, TextAnchor.MiddleLeft);
-            sPlateR = SovietSkin.Style(11, SovietSkin.Brass, TextAnchor.MiddleRight);
-            sCap = SovietSkin.Style(10, SovietSkin.Paint, TextAnchor.MiddleCenter);
-            sName = SovietSkin.Style(11, SovietSkin.Paint, TextAnchor.MiddleLeft);
-            sDrum = SovietSkin.Style(14, SovietSkin.DrumText, TextAnchor.MiddleCenter);
-            sUnit = SovietSkin.Style(10, SovietSkin.Brass, TextAnchor.MiddleLeft);
-            sLamp = SovietSkin.Style(10, SovietSkin.Paint, TextAnchor.MiddleLeft);
             sBtn = SovietSkin.Style(10, SovietSkin.DrumText, TextAnchor.MiddleCenter);
             sBtn.normal.background = SovietSkin.Button; sBtn.hover.background = SovietSkin.Button;
             sBtn.active.background = SovietSkin.ButtonOn; sBtn.border = new RectOffset(3, 3, 3, 3);
-            sBtnSm = new GUIStyle(sBtn) { fontSize = 12 };
             sTv = SovietSkin.Style(11, SovietSkin.Phosphor, TextAnchor.MiddleLeft);
             sTvC = SovietSkin.Style(10, SovietSkin.Phosphor, TextAnchor.MiddleCenter);
             sTvR = SovietSkin.Style(11, SovietSkin.Phosphor, TextAnchor.MiddleRight);

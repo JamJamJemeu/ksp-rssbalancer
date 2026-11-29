@@ -169,27 +169,6 @@ namespace RSSBalancer
             return "Przyspieszenie fizyczne ×3 do kroku „" + Running.steps[k].name + "”.";
         }
 
-        // Limity wysokości dla przyspieszenia czasu: w RSS na orbicie 155 km KSP pozwalał tylko na ×10 (lot 2026-11-19 21:20:
-        // „Warping to … Max Rate Allowed: 10.0x” – godzina czekania na impuls = 6 minut). Na czas programu obniżamy je
-        // do granicy atmosfery (+2 km na stopień) – na szynach orbita liczy się dokładnie, a WarpTo sam zwalnia przed celem.
-        private float[] warpLimOrig; private CelestialBody warpLimBody;
-        private void LowerWarpLimits()
-        {
-            if (vessel == null) return;
-            CelestialBody b = vessel.mainBody;
-            if (b == null || b.timeWarpAltitudeLimits == null || warpLimBody == b) return;
-            RestoreWarpLimits();
-            warpLimBody = b; warpLimOrig = (float[])b.timeWarpAltitudeLimits.Clone();
-            float top = b.atmosphere ? (float)b.atmosphereDepth : 0f;
-            for (int i = 1; i < b.timeWarpAltitudeLimits.Length; i++)
-                b.timeWarpAltitudeLimits[i] = Mathf.Min(warpLimOrig[i], top + 2000f * i);
-        }
-        private void RestoreWarpLimits()
-        {
-            if (warpLimBody != null && warpLimOrig != null) warpLimBody.timeWarpAltitudeLimits = warpLimOrig;
-            warpLimBody = null; warpLimOrig = null;
-        }
-
         private void PhysWarpUpdate()
         {
             if (physWarpTarget < 0 || vessel == null) return;

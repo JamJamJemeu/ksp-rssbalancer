@@ -23,7 +23,7 @@ namespace RSSBalancer
         // Sprawdzone offline (model aerodynamiki z logów 18:34 i 22:14, ten sam autopilot): stare podejście odtwarza oba loty
         // (22:14: 2,1 km przed progiem; 18:34: na pasie), nowe ląduje w obu; przejęcie ≤ 15 km od pasa w losowym kursie:
         // 76/80 na pasie (stare 25/80), przy doskonałości −15%: 75/80 (stare 9/80).
-        private bool hacFinal, hacOnH, hacSturn;
+        private bool hacFinal, hacSturn;
         // ---- schemat podejścia jak w 1K1 („scheme = 1K1” w programie powrotu; 1.42.0) ----
         // Źródła: buran.ru (landing.htm, algoritm.htm), MOKB „Марс” (Буран.pdf), ru.wikipedia (Полёт 1K1).
         // Na 20 km Buran ma lecieć stycznie do cylindra rozpraszania energii (ЦРЭ, promień 25 km, środek na przedłużeniu
@@ -38,7 +38,7 @@ namespace RSSBalancer
         private int s1k1CreSide = 1;      // +1: ЦРЭ po prawej stronie toru (prawa styczna, obieg w prawo – jak 1K1)
         private bool creOn;               // wejście: już na okręgu ЦРЭ
         private int hacSide = 1, hacLap, hacSsgn = 1;
-        private double hacXa = 12000, hacPrevArc = double.NaN, hacExc;
+        private double hacXa = 12000, hacPrevArc = double.NaN;
         private Vector3d hacC0, hacE, hacN;              // płaski układ przy pasie: początek, wschód, północ
         private static double HacLDP { get { return Tun.D("hac.ldp"); } }
         private static double HacEM { get { return Tun.D("hac.em"); } }
@@ -51,12 +51,6 @@ namespace RSSBalancer
         private static double W180(double a) { return Mod(a + 180, 360) - 180; }
         /// <summary>Doskonałość Burana w locie poddźwiękowym z logów 18:34 i 22:14: zależy od EAS i Macha (M 0,6–0,9 tylko ~0,7×).</summary>
         private static double HacLD(double eas, double M) { return VehicleProfile.Current.GlideLD(eas, M); }
-        private static double Interp(double x, double[] xs, double[] ys)
-        {
-            if (x <= xs[0]) return ys[0];
-            for (int i = 1; i < xs.Length; i++) if (x <= xs[i]) return ys[i - 1] + (ys[i] - ys[i - 1]) * (x - xs[i - 1]) / (xs[i] - xs[i - 1]);
-            return ys[ys.Length - 1];
-        }
         private static double HacRh(double v) { return Math.Max(5000, Math.Min(9000, v * v / (9.81 * Math.Tan(HacBank * Math.PI / 180)))); }
         private static double HacRv(double v) { return v * v / (9.81 * Math.Tan(30 * Math.PI / 180)); }
         private double HacEreq(double L, double xa) { double vS = StallEas; return SteepPathHeight(xa) + HacEM + L / HacLDP + (1.6 * vS) * (1.6 * vS) / (2 * 9.81); }
@@ -121,7 +115,7 @@ namespace RSSBalancer
             Vector3d a = Surf(rwyLatA, rwyLonA, rwyAlt);
             hacC0 = a; Vector3d up = a.normalized;
             hacN = Vector3d.Exclude(up, vessel.mainBody.transform.up).normalized; hacE = Vector3d.Cross(up, hacN).normalized;
-            hacOnH = hacSturn = false; hacLap = 0; hacSsgn = 1; hacPrevArc = double.NaN; hacLatchOn = hacCommitted = false;
+            hacSturn = false; hacLap = 0; hacSsgn = 1; hacPrevArc = double.NaN; hacLatchOn = hacCommitted = false;
         }
 
         /// <summary>Krok HAC: kurs, prędkość pionowa, limit przechylenia, hamulec. false – czas na końcówkę (stroma ścieżka).</summary>
@@ -193,7 +187,6 @@ namespace RSSBalancer
                 }
                 else hacSturn = false;
             }
-            hacOnH = onHac; hacExc = exc;
             lowEnergy = exc < 0;
             double easT = exc < 0 ? 1.4 * vSt : Math.Max(1.4 * vSt, Math.Min(170, 1.4 * vSt + exc / 40));
             brake = exc > 1500;

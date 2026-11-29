@@ -126,7 +126,7 @@ namespace RSSBalancer
             HudText(new Rect(x, y + 50, w, hudSmall.CalcHeight(new GUIContent(small), w) + 4), small, hudSmall, hudShadowSmall, Color.white);
         }
 
-        private void OnDestroy() { if (Instance == this) Instance = null; EndSeparation(); RestoreWarpLimits(); ReleaseAttitude(); if (steerVessel != null) steerVessel.OnFlyByWire -= SteerFbw; }
+        private void OnDestroy() { if (Instance == this) Instance = null; EndSeparation(); ReleaseAttitude(); if (steerVessel != null) steerVessel.OnFlyByWire -= SteerFbw; }
 
         public bool Active { get { return Running != null && Current >= 0 && Current < Running.steps.Count; } }
 
@@ -266,7 +266,6 @@ namespace RSSBalancer
 
         private void FixedUpdate()
         {
-            if (warpLimBody != null) RestoreWarpLimits();   // 1.29 obniżał limity warpa – przy wyjściu z szybkiego warpa tuż nad atmosferą KSP „przesuwał” orbitę (lot 22:11: 155×155 → 173×136 km bez paliwa)
             PhysWarpUpdate();
             if (patternOn && vessel != null && vessel == FlightGlobals.ActiveVessel) Pattern();
             if (approachOn && vessel != null && vessel == FlightGlobals.ActiveVessel && !Active) Approach();
