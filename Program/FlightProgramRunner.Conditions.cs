@@ -14,33 +14,63 @@ namespace RSSBalancer
 
         // ------------------------------------------------------------------ warunki
 
-        private bool Condition(string expr)
+        // Warunek „when” jest sprawdzany w każdej klatce fizyki – rozbiór tekstu robimy raz na wyrażenie (pamięć podręczna),
+        // potem tylko porównania liczb. Działanie jak wcześniej: „a & b” – wszystkie muszą być prawdziwe,
+        // samo „nazwa” – prawda, gdy zmienna > 0, NaN po którejkolwiek stronie – fałsz.
+        private struct Cmp { public string name; public int op; public double value; }   // op: -1 brak (zmienna > 0), 0 >=, 1 <=, 2 ==, 3 !=, 4 >, 5 <
+        private static readonly string[] CmpOps = { ">=", "<=", "==", "!=", ">", "<" };
+        private static readonly Dictionary<string, Cmp[]> condCache = new Dictionary<string, Cmp[]>();
+
+        private static Cmp[] ParseCondition(string expr)
         {
+            Cmp[] cached;
+            if (condCache.TryGetValue(expr, out cached)) return cached;
+            List<Cmp> list = new List<Cmp>();
             foreach (string part in expr.Split('&'))
             {
                 string c = part.Trim();
                 if (c.Length == 0 || c == "always") continue;
-                string[] ops = { ">=", "<=", "==", "!=", ">", "<" };
-                string op = null; int at = -1;
-                foreach (string o in ops) { at = c.IndexOf(o, StringComparison.Ordinal); if (at > 0) { op = o; break; } }
-                if (op == null)
+                int op = -1, at = -1;
+                for (int k = 0; k < CmpOps.Length; k++) { at = c.IndexOf(CmpOps[k], StringComparison.Ordinal); if (at > 0) { op = k; break; } }
+                if (op < 0) { list.Add(new Cmp { name = c.ToLowerInvariant(), op = -1 }); continue; }
+                list.Add(new Cmp { name = c.Substring(0, at).Trim().ToLowerInvariant(), op = op, value = Num(c.Substring(at + CmpOps[op].Length).Trim(), double.NaN) });
+            }
+            cached = list.ToArray();
+            condCache[expr] = cached;
+            return cached;
+        }
+
+        private bool Condition(string expr)
+        {
+            foreach (Cmp c in ParseCondition(expr))
+            {
+                if (c.op < 0)
                 {
-                    if (Var(c) <= 0) return false;      // samo „qfalling” = prawda, gdy > 0
+                    if (VarLower(c.name) <= 0) return false;      // samo „qfalling” = prawda, gdy > 0
                     continue;
                 }
-                double a = Var(c.Substring(0, at).Trim());
-                double b = Num(c.Substring(at + op.Length).Trim(), double.NaN);
+                double a = VarLower(c.name), b = c.value;
                 if (double.IsNaN(a) || double.IsNaN(b)) return false;
-                bool ok = op == ">=" ? a >= b : op == "<=" ? a <= b : op == ">" ? a > b : op == "<" ? a < b : op == "==" ? Math.Abs(a - b) < 1e-6 : Math.Abs(a - b) >= 1e-6;
+                bool ok;
+                switch (c.op)
+                {
+                    case 0: ok = a >= b; break;
+                    case 1: ok = a <= b; break;
+                    case 2: ok = Math.Abs(a - b) < 1e-6; break;
+                    case 3: ok = Math.Abs(a - b) >= 1e-6; break;
+                    case 4: ok = a > b; break;
+                    default: ok = a < b; break;
+                }
                 if (!ok) return false;
             }
             return true;
         }
 
-        private double Var(string name)
+        /// <summary>Zmienna warunku „when”; name – już małymi literami.</summary>
+        private double VarLower(string name)
         {
             Vessel v = vessel;
-            switch (name.ToLowerInvariant())
+            switch (name)
             {
                 case "always": return 1;
                 case "met": return v.missionTime;
