@@ -214,7 +214,7 @@ namespace RSSBalancer
                         if (FlightPrograms.LastStageOverride >= 0) FlightPrograms.SaveLastStage(vessel.vesselName, aoLastStage);
                         string sa = FlightPrograms.StageAtOverride ?? FlightPrograms.SavedStageAt(vessel.vesselName) ?? n.GetValue("stageAt");
                         if (FlightPrograms.StageAtOverride != null) FlightPrograms.SaveStageAt(vessel.vesselName, FlightPrograms.StageAtOverride);
-                        aoStageAt = FlightPrograms.ParseStageAt(sa); aoStageAtIdx = 0;
+                        aoStageAt = FlightPrograms.ParseStageAt(sa);
                         SetupPartEvents();
                         LastMessage += "\n" + StartAutoOrbit(val);
                     }

@@ -51,6 +51,15 @@ namespace RSSBalancer
             public string name;
             public ConfigNode node;
             public double activatedAt = -1;
+            // „delay” i „when” czytane raz przy wczytaniu (sprawdzane w każdej klatce fizyki)
+            public double delay;
+            public string when = "always";
+        }
+
+        private static double StepDelay(ConfigNode s)
+        {
+            string v = s.GetValue("delay"); double d;
+            return v != null && double.TryParse(v.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d : 0;
         }
 
         public class Program
@@ -261,7 +270,7 @@ namespace RSSBalancer
                         foreach (string d in n.GetValues("description")) p.description.Add(d);
                         int i = 0;
                         foreach (ConfigNode s in n.GetNodes("STEP"))
-                            p.steps.Add(new Step { node = s, name = s.GetValue("name") ?? ("krok " + (++i)) });
+                            p.steps.Add(new Step { node = s, name = s.GetValue("name") ?? ("krok " + (++i)), delay = StepDelay(s), when = s.GetValue("when") ?? "always" });
                         Programs.Add(p);
                     }
                 }

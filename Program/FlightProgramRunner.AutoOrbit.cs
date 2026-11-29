@@ -39,7 +39,6 @@ namespace RSSBalancer
         private double aoAlt, aoAp, aoInc, aoStartUT, nextAoLog;
         private int aoLastStage;
         private List<FlightPrograms.StageEv> aoStageAt = new List<FlightPrograms.StageEv>();
-        private int aoStageAtIdx;
         public string AutoOrbitInfo = "";
 
         private string StartAutoOrbit(string val)

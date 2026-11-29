@@ -131,8 +131,8 @@ namespace RSSBalancer
         RDV rdv = RDV.None;
         Vessel rdvTarget;
         int rdvB3Orbit = 17;
-        double rdvRph, rdvAltT, rdvBurnUT = double.NaN, rdvB3Plan, rdvLaunchUT, rdvDvUsed, rdvNextLog;
-        bool rdvWarped, rdvEngine;
+        double rdvRph, rdvAltT, rdvBurnUT = double.NaN, rdvB3Plan, rdvLaunchUT, rdvNextLog;
+        bool rdvEngine;
         double rdvEngineAt = double.NaN;
         ModuleDockingNode rdvMyPort, rdvTgtPort;
         public string RendezvousInfo = "";
@@ -395,13 +395,13 @@ namespace RSSBalancer
             rdvTarget = tgt;
             FlightGlobals.fetch.SetVesselTarget(tgt, true);
             rdvLaunchUT = Planetarium.GetUniversalTime() - vessel.missionTime;
-            rdvDvUsed = 0; rdvEngine = false; rdvDir = 0;
+            rdvEngine = false; rdvDir = 0;
             rdvEngineAt = RdvEngineDelay < 0 ? double.NaN : Planetarium.GetUniversalTime() + RdvEngineDelay;   // KTDU i panele zaraz po oddzieleniu (w RendezvousTick)
             Orbit me = vessel.orbit, to = tgt.orbit;
             double relInc = Vector3d.Angle(Vector3d.Cross(RelPos(me, 0 + Planetarium.GetUniversalTime()), RelVel(me, Planetarium.GetUniversalTime())),
                                            Vector3d.Cross(RelPos(to, Planetarium.GetUniversalTime()), RelVel(to, Planetarium.GetUniversalTime())));
             rdv = relInc > RdvPlaneMin ? RDV.Plane : RDV.B1;      // drobną różnicę wyrówna MechJeb przy zbliżaniu
-            rdvBurnUT = double.NaN; rdvWarped = false;
+            rdvBurnUT = double.NaN;
             string s = "Spotkanie z „" + tgt.vesselName + "”: profil " + (rdvB3Orbit == RdvB3Orbit1 ? "jednodobowy" : "dwudobowy") + ", różnica płaszczyzn " + relInc.ToString("F3", Inv) + "°";
             FlightLogger.Event(s);
             return s;
@@ -565,7 +565,6 @@ namespace RSSBalancer
                             if (prev * c <= 0) { rdvBurnUT = t; break; }
                             prev = c;
                         }
-                        rdvWarped = false;
                         if (double.IsNaN(rdvBurnUT)) { rdv = RDV.B1; break; }
                         // 1.55.1: ten sam bezpiecznik co w klocku planeBurn (rdv.planeMaxDv)
                         double relI = Vector3d.Angle(Vector3d.Cross(RelPos(me, now), RelVel(me, now)), Vector3d.Cross(RelPos(to, now), RelVel(to, now)));
@@ -632,7 +631,7 @@ namespace RSSBalancer
                             break;
                         }
                         else RdvLog("plan: B1 za " + KSPUtil.PrintTimeCompact(tPe - now, false) + ", faza " + (theta1 * 180 / Math.PI).ToString("F1", Inv) + "°, orbita fazująca " + ((rdvRph - R) / 1000).ToString("F1", Inv) + " km, Δv ≈ " + dv.ToString("F0", Inv) + " m/s, przybycie za " + KSPUtil.PrintTimeCompact(te + tPe - now, false));
-                        rdvBurnUT = tPe; rdvWarped = false;
+                        rdvBurnUT = tPe;
                     }
                     double dvE = Math.Sqrt(mu * (2 / (me.semiMajorAxis * (1 - me.eccentricity)) - 2 / (me.semiMajorAxis * (1 - me.eccentricity) + rdvRph))) - Math.Sqrt(mu * (2 / (me.semiMajorAxis * (1 - me.eccentricity)) - 1 / me.semiMajorAxis));
                     if (!RdvWait(rdvBurnUT, dvE)) break;
@@ -640,7 +639,7 @@ namespace RSSBalancer
                     break;
                 }
                 case RDV.B1Burn:
-                    if (RdvApsisBurn(rdvRph)) { FlightInputHandler.state.mainThrottle = 0f; rdv = RDV.B2; rdvBurnUT = now + me.timeToAp; rdvWarped = false; RdvLog("B1 gotowe: " + (me.PeA / 1000).ToString("F1", Inv) + "×" + (me.ApA / 1000).ToString("F1", Inv) + " km"); }
+                    if (RdvApsisBurn(rdvRph)) { FlightInputHandler.state.mainThrottle = 0f; rdv = RDV.B2; rdvBurnUT = now + me.timeToAp; RdvLog("B1 gotowe: " + (me.PeA / 1000).ToString("F1", Inv) + "×" + (me.ApA / 1000).ToString("F1", Inv) + " km"); }
                     break;
                 case RDV.B2:
                 {
@@ -651,7 +650,7 @@ namespace RSSBalancer
                     break;
                 }
                 case RDV.B2Burn:
-                    if (RdvApsisBurn(rdvRph)) { FlightInputHandler.state.mainThrottle = 0f; rdv = RDV.B3; rdvBurnUT = double.NaN; rdvWarped = false; RdvLog("B2 gotowe: orbita fazująca " + (me.PeA / 1000).ToString("F1", Inv) + "×" + (me.ApA / 1000).ToString("F1", Inv) + " km"); }
+                    if (RdvApsisBurn(rdvRph)) { FlightInputHandler.state.mainThrottle = 0f; rdv = RDV.B3; rdvBurnUT = double.NaN; RdvLog("B2 gotowe: orbita fazująca " + (me.PeA / 1000).ToString("F1", Inv) + "×" + (me.ApA / 1000).ToString("F1", Inv) + " km"); }
                     break;
                 case RDV.B3:
                 {
@@ -679,7 +678,7 @@ namespace RSSBalancer
                             prevM = c;
                         }
                         if (double.IsNaN(best)) { best = Math.Max(now + 300, rdvB3Plan); RdvLog("B3: faza nie trafia w okno – Hohmann o planowanym czasie, resztę zrobi MechJeb"); }
-                        rdvBurnUT = best; rdvWarped = false;
+                        rdvBurnUT = best;
                         rdvAltT = RelPos(to, best + 0.5 * RdvPlanner.Per(mu, 0.5 * (RelPos(me, best).magnitude + rT))).magnitude - R;
                         RdvLog("B3 (" + rdvB3Orbit + ". okrążenie) za " + KSPUtil.PrintTimeCompact(best - now, false) + ": apogeum → " + (rdvAltT / 1000).ToString("F1", Inv) + " km");
                     }
@@ -690,7 +689,7 @@ namespace RSSBalancer
                     break;
                 }
                 case RDV.B3Burn:
-                    if (RdvApsisBurn(R + rdvAltT)) { FlightInputHandler.state.mainThrottle = 0f; rdv = RDV.B4; rdvBurnUT = now + me.timeToAp; rdvWarped = false; RdvLog("B3 gotowe: " + (me.PeA / 1000).ToString("F1", Inv) + "×" + (me.ApA / 1000).ToString("F1", Inv) + " km"); }
+                    if (RdvApsisBurn(R + rdvAltT)) { FlightInputHandler.state.mainThrottle = 0f; rdv = RDV.B4; rdvBurnUT = now + me.timeToAp; RdvLog("B3 gotowe: " + (me.PeA / 1000).ToString("F1", Inv) + "×" + (me.ApA / 1000).ToString("F1", Inv) + " km"); }
                     break;
                 case RDV.B4:
                 {

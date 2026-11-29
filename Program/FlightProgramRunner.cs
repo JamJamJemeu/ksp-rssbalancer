@@ -20,6 +20,8 @@ namespace RSSBalancer
         public FlightPrograms.Program Running;
         public int Current = -1;
         public string LastMessage = "";
+        private double holdShownSec = double.NaN;
+        private string holdMsg;
         private Vessel vessel;
         private double lastActivation;
         private double qMax;
@@ -302,7 +304,14 @@ namespace RSSBalancer
                 double nowL = Planetarium.GetUniversalTime();
                 if (nowL < launchHoldUT)
                 {
-                    LastMessage = double.IsPositiveInfinity(launchHoldUT) ? "Okno startowe: czekam na odpowiedź." : "Okno startowe: start za " + KSPUtil.PrintTimeCompact(launchHoldUT - nowL, false) + ".";
+                    // napis odświeżany raz na sekundę zamiast budowania tekstu w każdej klatce fizyki
+                    double sec = double.IsPositiveInfinity(launchHoldUT) ? -1 : Math.Floor(launchHoldUT - nowL);
+                    if (sec != holdShownSec || !ReferenceEquals(LastMessage, holdMsg))
+                    {
+                        holdShownSec = sec;
+                        holdMsg = sec < 0 ? "Okno startowe: czekam na odpowiedź." : "Okno startowe: start za " + KSPUtil.PrintTimeCompact(launchHoldUT - nowL, false) + ".";
+                    }
+                    LastMessage = holdMsg;
                     return;
                 }
                 FlightLogger.Event("Okno startowe – start");
@@ -314,10 +323,8 @@ namespace RSSBalancer
             for (int guard = 0; guard < 8 && Active; guard++)
             {
                 FlightPrograms.Step s = Running.steps[Current];
-                double delay = Num(s.node.GetValue("delay"), 0);
-                if (Planetarium.GetUniversalTime() - lastActivation < delay) return;
-                string when = s.node.GetValue("when") ?? "always";
-                if (!Condition(when)) return;
+                if (Planetarium.GetUniversalTime() - lastActivation < s.delay) return;
+                if (!Condition(s.when)) return;
                 Execute(s);
                 s.activatedAt = vessel.missionTime;
                 lastActivation = Planetarium.GetUniversalTime();

@@ -480,7 +480,7 @@ namespace RSSBalancer
         /// podwozie poniżej 300 m, po przyziemieniu hamulce i spadochron.
         /// </summary>
         private double nextALog;
-        private bool excessTurn, brakesOut, lowEnergy, rolloutNoseDown, chuteDone;
+        private bool brakesOut, lowEnergy, rolloutNoseDown, chuteDone;
 
         // ------------------------------------------------------------------ wyprowadzanie z korkociągu
         // Lot 2026-11-19 21:20: przy przeciągnięciu autopilot samolotowy MechJeba (kurs + prędkość pionowa) tylko

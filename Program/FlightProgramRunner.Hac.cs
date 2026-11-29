@@ -274,8 +274,9 @@ namespace RSSBalancer
             bool farAway = !hacFinal;
             if (!hacFinal && HacStep(pos, h, easH, y, out hdg, out vs, out hacRoll, out hacBrake))
             {
-                excessTurn = false;
-            }            else
+                // HAC prowadzi: kurs, opadanie, przechylenie i hamulec z HacStep
+            }
+            else
             {
                 // kurs: punkt na osi pasa przed nami (marchewka)
                 double L = Math.Max(1500, Math.Min(8000, Math.Max(d, 0) * 0.4));
