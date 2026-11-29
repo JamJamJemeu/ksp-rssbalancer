@@ -291,7 +291,8 @@ namespace RSSBalancer
 
         private const float GroupsY = 144f;
         private float GroupH { get { return Math.Max(308f, 40f + joints.Count * 36f + 110f); } }
-        private float WinH { get { return GroupsY + GroupH + 10f + 64f + 10f; } }
+        private bool UseArt { get { return joints.Count <= 4 && poses.Count <= 2 && PanelArt.Ok; } }
+        private float WinH { get { return UseArt ? 574f : GroupsY + GroupH + 10f + 64f + 10f; } }
 
         private void OnGUI()
         {
@@ -329,6 +330,95 @@ namespace RSSBalancer
         }
 
         private void DrawWindow(int id)
+        {
+            if (!UseArt) { DrawWindowFallback(id); return; }
+            PanelArt.Sprite("bg_arm", new Rect(0, 0, W, 574));
+            Color G = Ap28Skin.Phos, GD = Ap28Skin.PhosDim;
+            ModuleAnimateGeneric arm = ArmAnim();
+            bool armed = arm == null || arm.animTime > 0.99f;
+            string st = grapple != null ? grapple.state ?? "" : "";
+            bool caught = st.StartsWith("Grappled");
+            bool loose = caught && grapple.IsLoose();
+            bool allLocked = AllLocked();
+            if (Ap28Skin.Rock(new Rect(672, 2, 16, 14), "X", false)) Show = false;
+
+            // ---- ПОЛОЖЕНИЕ
+            for (int i = 0; i < poses.Count; i++)
+            {
+                float cx = 20 + 160f / poses.Count * (i + 0.5f);
+                PanelArt.Lamp(new Vector2(cx, 52), 16, "amber", runPose == poses[i]);
+                if (PanelArt.RoundButton(new Vector2(cx, 88), 34)) StartPose(poses[i]);
+                PanelArt.Text(cx, 120, (Ru ? poses[i].ru : poses[i].pl).ToUpperInvariant(), 9, PanelArt.Ink, 1, 1.4f);
+            }
+            // ---- СТОП
+            if (PanelArt.RoundButton(new Vector2(225, 88), 40, true)) StopAll();
+            // ---- СХВАТ
+            bool na = PanelArt.Lever(new Vector2(306, 90), armed, grapple != null && arm != null && !caught);
+            if (na != armed && arm != null) arm.Toggle();
+            PanelArt.Lamp(new Vector2(370, 80), 24, "green", caught);
+            if (PanelArt.RoundButton(new Vector2(430, 90), 30, false, caught))
+            {
+                if (st.Contains("same vessel")) grapple.ReleaseSameVessel(); else grapple.Release();
+            }
+            // ---- ШАРНИР
+            bool nl = PanelArt.Lever(new Vector2(515, 90), loose, caught);
+            if (nl != loose) { if (nl) grapple.SetLoose(); else grapple.LockPivot(); }
+            // ---- ЗАМКИ
+            bool nz = PanelArt.Lever(new Vector2(603, 90), allLocked);
+            if (nz != allLocked) { runPose = null; foreach (Joint j in joints) if (nz) Lock(j); else Unlock(j); }
+            PanelArt.Lamp(new Vector2(657, 80), 16, "amber", allLocked);
+
+            // ---- КАМЕРА СХВАТА
+            Rect tvr = new Rect(34, 193, 282, 180);
+            if (tvOn && grapple != null && tv != null && tv.Ok)
+            {
+                Color oc = GUI.color; GUI.color = new Color(0.80f, 0.93f, 0.82f, 1f);
+                GUI.DrawTexture(tvr, tv.Texture, ScaleMode.StretchToFill, false);
+                GUI.color = oc;
+            }
+            else PanelArt.Fill(tvr, new Color(0.027f, 0.063f, 0.035f));
+            GUI.BeginGroup(tvr);
+            Rect lr = new Rect(0, 0, tvr.width, tvr.height);
+            DockingScreen.Reticle(px, lr, Fovs[zoom], GD, sTvC);
+            PanelArt.Text(8, 12, "КАМЕРА СХВАТА", 10, G);
+            PanelArt.Text(lr.width - 8, 12, "Д " + (double.IsNaN(hitDist) ? "—" : hitDist.ToString("0.00", Inv) + " М"), 11, G, 2);
+            if (grapple == null) PanelArt.Text(lr.width / 2, lr.height / 2 + 26, "НЕТ СХВАТА", 11, GD, 1);
+            else if (!tvOn || tv == null || !tv.Ok) PanelArt.Text(lr.width - 8, lr.height - 12, tv != null && tv.Error != null ? "ТВ: " + tv.Error : "ТВ ОТКЛ", 10, GD, 2);
+            GUI.EndGroup();
+            int z2 = PanelArt.Knob(new Vector2(120, 428), 16, 2, zoom, px);
+            if (z2 != zoom) { zoom = z2; Save(); }
+            tvOn = PanelArt.Lever(new Vector2(250, 428), tvOn);
+
+            // ---- ЗВЕНЬЯ
+            float gx = 350;
+            for (int i = 0; i < joints.Count; i++)
+            {
+                Joint j = joints[i];
+                if (j.servo == null) continue;
+                float y = 196 + i * 36;
+                PanelArt.Text(gx + 14, y + 13, (Ru ? j.ru : j.pl).ToUpperInvariant(), 10, PanelArt.Ink, 0, 1.2f);
+                string ang = Mathf.Clamp(Mathf.Round(j.servo.currentAngle), -999f, 999f).ToString("+000;-000", Inv);
+                PanelArt.Counter(gx + 106, y, ang, false);
+                PanelArt.Text(gx + 210, y + 13, j.servo.targetAngle.ToString("+0;-0", Inv), 11, PanelArt.Amber, 2);
+                if (Ap28Skin.Rock(new Rect(gx + 216, y + 4, 22, 18), "◄", true)) j.hold = -1;
+                if (Ap28Skin.Rock(new Rect(gx + 240, y + 4, 22, 18), "■", false)) { runPose = null; SetTarget(j, j.servo.currentAngle); }
+                if (Ap28Skin.Rock(new Rect(gx + 264, y + 4, 22, 18), "►", true)) j.hold = 1;
+                bool locked = j.servo.servoIsLocked;
+                if (PanelArt.Lamp(new Vector2(gx + 308, y + 13), 16, "amber", locked, true))
+                { if (locked) Unlock(j); else { runPose = null; Lock(j); } }
+            }
+            int ns = PanelArt.Knob(new Vector2(520, 432), 16, 3, speed, px);
+            if (ns != speed) { speed = ns; Save(); }
+
+            // ---- wyświetlacz
+            string l1 = string.IsNullOrEmpty(seqMsg) ? L("ГОТОВ К РАБОТЕ", "GOTOWY DO PRACY") : seqMsg;
+            string gs = grapple == null ? L("НЕТ СХВАТА", "BRAK CHWYTAKA") : caught ? (loose ? L("ЗАХВАТ · СВОБОДНО", "CHWYCONY · LUŹNY") : L("ЗАХВАТ", "CHWYCONY")) : armed ? L("ВЗВЕДЁН", "UZBROJONY") : L("НЕ ВЗВЕДЁН", "ROZBROJONY");
+            string l2 = L("СХВАТ ", "CHWYTAK ") + gs + "   Д " + (double.IsNaN(hitDist) ? "—" : hitDist.ToString("0.00", Inv) + " М") + "   " + L("ЗАМКИ ", "ZAMKI ") + (allLocked ? L("ВКЛ", "WŁ") : L("СНЯТЫ", "ZDJĘTE"));
+            PanelArt.Status(new Rect(32, 510, 636, 44), l1.ToUpperInvariant(), l2.ToUpperInvariant());
+            GUI.DragWindow(new Rect(0, 0, W, 12));
+        }
+
+        private void DrawWindowFallback(int id)
         {
             float H = WinH;
             An28Skin.Background(new Rect(0, 0, W, H));

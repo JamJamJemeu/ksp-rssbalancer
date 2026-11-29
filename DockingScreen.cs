@@ -285,6 +285,84 @@ namespace RSSBalancer
 
         private void DrawWindow(int id)
         {
+            if (!PanelArt.Ok) { DrawWindowFallback(id); return; }
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v == null || !has) return;
+            PanelArt.Sprite("bg_dock", new Rect(0, 0, W, H));
+            Color G = Ap28Skin.Phos, GD = Ap28Skin.PhosDim, Y = new Color(1f, 0.84f, 0.25f), R = new Color(1f, 0.35f, 0.3f);
+            float fov = Fovs[zoom];
+            bool tooFast = closing > VHi(Dr);
+            bool blink = (Time.realtimeSinceStartup % 1f) < 0.5f;
+
+            // ---- TV ВСК
+            Rect tvr = new Rect(34, 41, 282, 210);
+            if (tvOn && tv != null && tv.Ok)
+            {
+                Color oc = GUI.color; GUI.color = new Color(0.80f, 0.93f, 0.82f, 1f);
+                GUI.DrawTexture(tvr, tv.Texture, ScaleMode.StretchToFill, false);
+                GUI.color = oc;
+            }
+            else Fill(px, tvr, new Color(0.027f, 0.063f, 0.035f));
+            GUI.BeginGroup(tvr);
+            Rect lr = new Rect(0, 0, tvr.width, tvr.height);
+            Reticle(px, lr, fov, GD, sTvC);
+            Vector2 p0 = Project(lr, fov, az, el);
+            float rr = Mathf.Clamp((float)(Math.Atan2(Math.Max(0.6, 0.05 * Dr), Math.Max(Dr, 0.1)) * (lr.height / 2) / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad)), 9f, 70f);
+            Vector2 off = new Vector2((float)-psi, (float)phi) * (rr / 5f);
+            if (off.magnitude > rr * 2f) off = off.normalized * rr * 2f;
+            Vector2 p1 = p0 + off;
+            if (D > 0)
+            {
+                Line(px, p0 + new Vector2(0, -rr), p0 + new Vector2(rr, 0), G, 1.6f); Line(px, p0 + new Vector2(rr, 0), p0 + new Vector2(0, rr), G, 1.6f);
+                Line(px, p0 + new Vector2(0, rr), p0 + new Vector2(-rr, 0), G, 1.6f); Line(px, p0 + new Vector2(-rr, 0), p0 + new Vector2(0, -rr), G, 1.6f);
+                float cr = rr * 0.6f;
+                Line(px, p1 + new Vector2(-cr, 0), p1 + new Vector2(cr, 0), Y, 2f); Line(px, p1 + new Vector2(0, -cr), p1 + new Vector2(0, cr), Y, 2f);
+            }
+            else PanelArt.Text(lr.width / 2, lr.height / 2 - 30, "ЦЕЛЬ ПОЗАДИ", 11, R, 1);
+            PanelArt.Text(8, 12, "Д " + Dist(Dr).ToUpperInvariant(), 11, G);
+            PanelArt.Text(lr.width - 8, 12, "Д' " + closing.ToString("+0.00;-0.00", Inv), 11, G, 2);
+            if (!tvOn || tv == null || !tv.Ok)
+                PanelArt.Text(lr.width - 8, lr.height - 12, tv != null && tv.Error != null ? "ТВ: " + tv.Error : "ТВ ОТКЛ", 10, GD, 2);
+            GUI.EndGroup();
+            int nz = PanelArt.Knob(new Vector2(120, 318), 16, 3, zoom, px);
+            if (nz != zoom) { zoom = nz; Save(); }
+            tvOn = PanelArt.Lever(new Vector2(250, 318), tvOn);
+
+            // ---- КУРС: lampki, sygnalizacja, odległość i prędkość
+            PanelArt.Ann("СКОРОСТЬ", 540, 18, tooFast && blink);
+            PanelArt.Ann("РАССОГЛ", 608, 18, Math.Abs(phi) > 5 || Math.Abs(psi) > 5);
+            if (Ap28Skin.Rock(new Rect(672, 2, 16, 14), "X", false)) Show = false;
+            string[] lcol = { "green", "green", "amber", "green" };
+            bool[] lo = { true, Dr < 50, Dr < 1.0 || docked, docked };
+            for (int i = 0; i < 4; i++) PanelArt.Lamp(new Vector2(392 + i * 85, 58), 28, lcol[i], lo[i]);
+            ArtCounters(350, 106, 340, new[] { Dist5(Dr), Signed(closing, 2) }, new[] { Dr < 1000 ? "Д, М" : "Д, КМ", "Д', М/С" }, true);
+
+            // ---- СМЕЩ. · РАССОГЛ.
+            ArtCounters(350, 226, 340, new[] { Signed(x, 1), Signed(y, 1), Signed(vx, 2), Signed(vy, 2) }, new[] { "X, М", "Y, М", "VX, М/С", "VY, М/С" }, false);
+            ArtCounters(350, 304, 340, new[] { Signed(phi, 1), Signed(psi, 1), tgtIsPort ? Signed(gam, 0) : "+000" }, new[] { "φ, °", "ψ, °", "γ, °" }, false);
+
+            // ---- wykres i wyświetlacz
+            Phase(new Rect(35, 403, 218, 38), G, GD, Y, false);
+            string corr = closing > VHi(Dr) ? "ВЫШЕ КОРИДОРА" : closing < VLo(Dr) ? "НИЖЕ КОРИДОРА" : "КОРИДОР НОРМА";
+            PanelArt.Status(new Rect(272, 400, 396, 44),
+                ((tgtIsPort ? "УЗЕЛ " : "ЦЕЛЬ ") + Trunc(tgtName, 18) + "  Д " + Dist(Dr)).ToUpperInvariant(),
+                ("ω " + Signed(wx, 2) + " " + Signed(wy, 2) + " " + Signed(wz, 2) + "  " + corr).ToUpperInvariant());
+            GUI.DragWindow(new Rect(0, 0, W, 30));
+        }
+
+        private static void ArtCounters(float x0, float y0, float width, string[] vals, string[] caps, bool big)
+        {
+            float slot = width / vals.Length, h = big ? 26 : 20;
+            for (int i = 0; i < vals.Length; i++)
+            {
+                float w = PanelArt.CounterWidth(vals[i], big);
+                PanelArt.Counter(x0 + i * slot + (slot - w) / 2f, y0, vals[i], big);
+                PanelArt.Text(x0 + i * slot + slot / 2f, y0 + h + 16, caps[i], 9, PanelArt.Ink, 1, 1.6f);
+            }
+        }
+
+        private void DrawWindowFallback(int id)
+        {
             Vessel v = FlightGlobals.ActiveVessel;
             if (v == null || !has) return;
             An28Skin.Background(new Rect(0, 0, W, H));
@@ -377,9 +455,9 @@ namespace RSSBalancer
             }
         }
 
-        private void Phase(Rect r, Color G, Color GD, Color Y)
+        private void Phase(Rect r, Color G, Color GD, Color Y, bool bezel = true)
         {
-            Ap28Skin.TvBezel(r);
+            if (bezel) Ap28Skin.TvBezel(r);
             Fill(px, r, new Color(0.027f, 0.063f, 0.035f));
             // oś X: log10 Д 0..4 (1 m – 10 km), oś Y: log10 Д' −2..1 (0,01 – 10 m/s)
             Func<double, double, Vector2> P = (d, s) =>
