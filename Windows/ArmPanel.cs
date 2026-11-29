@@ -48,6 +48,7 @@ namespace RSSBalancer
 
         private Pose runPose; private int runStage; private float stageT;
         private string seqMsg = "";
+        private static readonly RaycastHit[] rayHits = new RaycastHit[16];   // bufor promienia odległościomierza (bez alokacji co klatkę)
 
         private GUIStyle sWin, sBtn, sTv, sTvC, sTvR;
         private bool styled;
@@ -247,9 +248,10 @@ namespace RSSBalancer
             hitDist = double.NaN;
             try
             {
-                RaycastHit[] hits = Physics.RaycastAll(nt.position, nt.forward, 50f, 1 << 0 | 1 << 15 | 1 << 19);
-                foreach (RaycastHit h in hits)
+                int n = Physics.RaycastNonAlloc(nt.position, nt.forward, rayHits, 50f, 1 << 0 | 1 << 15 | 1 << 19);
+                for (int i = 0; i < n; i++)
                 {
+                    RaycastHit h = rayHits[i];
                     Part hp = h.collider != null ? h.collider.GetComponentInParent<Part>() : null;
                     if (hp == grapple.part) continue;
                     if (double.IsNaN(hitDist) || h.distance < hitDist) hitDist = h.distance;

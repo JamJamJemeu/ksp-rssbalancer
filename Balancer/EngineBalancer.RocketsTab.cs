@@ -272,40 +272,12 @@ namespace RSSBalancer
                     { status = "Wpisz poprawne wartości (" + d.stages[i].name + "): paliwo i konstrukcja ≥ 0, ISP i ciąg > 0."; return; }
 
             Refresh();
-            // ogranicznik ciągu stopni na 100 % (jak w Protonie: mnożnik ciągu liczony od obecnego przepływu)
+            // ogranicznik ciągu stopni na 100 % (ThrustTo100), potem obliczenie i zastosowanie
             RocketTemplates.Found[] idp = new RocketTemplates.Found[d.stages.Count];
-            int limited = 0;
-            if (RocketTemplates.Identify(d, groups, idp) == null)
-                foreach (RocketTemplates.Found f in idp)
-                    if (f != null)
-                        foreach (Part p in f.g.parts)
-                            foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
-                                if (e.thrustPercentage < 99.9f) { e.thrustPercentage = 100f; limited++; }
-            if (limited > 0) Refresh();
-            CelestialBody body = LaunchBody();
-            double g = body != null ? body.gravParameter / (body.Radius * body.Radius) : 9.80665;
-            RocketTemplates.Result res = RocketTemplates.Solve(d, groups, ShipMassNoClamps(), g, t);
-            if (res.ok)
-            {
-                List<EngineGroup> st = new List<EngineGroup>();
-                foreach (RocketTemplates.Found f in res.st) if (f != null) st.Add(f.g);
-                foreach (EngineGroup g2 in st)
-                {
-                    foreach (ModuleTankBalancer tb in g2.tanks) if (tb != null) tb.scaleWholePart = true;
-                    foreach (Part p in g2.parts)
-                        foreach (ModuleEngineBalancer eb in p.FindModulesImplementing<ModuleEngineBalancer>()) eb.scaleWholePart = true;
-                }
-                ApplyGroups(false);
-                foreach (EngineGroup g2 in st)
-                {
-                    foreach (ModuleTankBalancer tb in g2.tanks) if (tb != null && tb.part != null) tb.part.UpdateMass();
-                    foreach (Part p in g2.parts) if (p != null) p.UpdateMass();
-                    EngineGroups.FillTanks(g2);
-                }
-                ModuleEngineBalancer.NotifyEditor();
-                Refresh();
-            }
-            status = (limited > 0 ? "Ogranicznik ciągu " + limited + " silników stopni był poniżej 100 % – ustawiony na 100 %.\n" : "") +
+            int limited = RocketTemplates.Identify(d, groups, idp) == null ? ThrustTo100(StageGroups(idp)) : 0;
+            RocketTemplates.Result res = RocketTemplates.Solve(d, groups, ShipMassNoClamps(), LaunchG(), t);
+            if (res.ok) ApplyWholePart(StageGroups(res.st));
+            status = LimitedNote(limited) +
                      res.message + (res.ok ? "\nZastosowano, zbiorniki stopni zatankowane do pełna. Zapisz rakietę (np. jako „" + d.name.ToUpperInvariant() + " RSS”)." : "");
         }
 

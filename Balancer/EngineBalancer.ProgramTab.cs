@@ -12,6 +12,7 @@ namespace RSSBalancer
         // ================================================================== zakładka: Program lotu
         private bool airportsLoaded, airportsOpen;
         private Vector2 progListScroll;
+        private string[] progNames; private int progNamesVer = -1;   // nazwy programów dla listy wyboru – budowane po Reload, nie co klatkę
         private Vector2 airportScroll;
 
         // Pola orbity dla programów z „autoOrbit”: puste = wartości z pliku programu.
@@ -209,7 +210,9 @@ namespace RSSBalancer
             GUILayout.EndHorizontal();
             if (FlightPrograms.Programs.Count == 0) { GUILayout.Label("Brak programów w folderze."); EndSection(); return; }
 
-            string[] names = FlightPrograms.Programs.ConvertAll(x => x.name).ToArray();
+            if (progNames == null || progNamesVer != FlightPrograms.Version || progNames.Length != FlightPrograms.Programs.Count)
+            { progNames = FlightPrograms.Programs.ConvertAll(x => x.name).ToArray(); progNamesVer = FlightPrograms.Version; }
+            string[] names = progNames;
             progSel = Mathf.Clamp(progSel, 0, names.Length - 1);
             bool busy = run != null && run.Active;
             GUI.enabled = !busy;

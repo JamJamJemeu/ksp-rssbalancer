@@ -122,46 +122,11 @@ namespace RSSBalancer
             }
 
             Refresh();
-            CelestialBody body = LaunchBody();
-            double g = body != null ? body.gravParameter / (body.Radius * body.Radius) : 9.80665;
-            EnergiaTemplate.Result r = EnergiaTemplate.Solve(groups, ShipMassNoClamps(), g, t);
-            if (r.ok)
-            {
-                // Energia: mnożniki masy obejmują całą część (też masę z TweakScale itp.).
-                foreach (EngineGroup g2 in new[] { r.id.boosters, r.id.core })
-                {
-                    foreach (ModuleTankBalancer tb in g2.tanks)
-                        if (tb != null) tb.scaleWholePart = true;
-                    foreach (Part p in g2.parts)
-                        foreach (ModuleEngineBalancer eb in p.FindModulesImplementing<ModuleEngineBalancer>())
-                            eb.scaleWholePart = true;
-                }
-                ApplyGroups(false);
-                foreach (EngineGroup g2 in new[] { r.id.boosters, r.id.core })
-                {
-                    foreach (ModuleTankBalancer tb in g2.tanks) if (tb != null && tb.part != null) tb.part.UpdateMass();
-                    foreach (Part p in g2.parts) if (p != null) p.UpdateMass();
-                }
-                EngineGroups.FillTanks(r.id.boosters);
-                EngineGroups.FillTanks(r.id.core);
-                ModuleEngineBalancer.NotifyEditor();
-                Refresh();
-            }
+            EnergiaTemplate.Result r = EnergiaTemplate.Solve(groups, ShipMassNoClamps(), LaunchG(), t);
+            if (r.ok) ApplyWholePart(new List<EngineGroup> { r.id.boosters, r.id.core });
             status = r.message + (r.ok ? "\nZastosowano, zbiorniki bloków i rdzenia zatankowane do pełna." : "");
         }
 
-        /// <summary>Masa statku bez klamer startowych [t] – z ciągu i TWR liczonych tak samo jak w całym modzie.</summary>
-        private double ShipMassNoClamps()
-        {
-            CelestialBody body = LaunchBody();
-            double twr = CurrentTwr();
-            if (body == null || twr <= 0) return TotalMass();
-            int launch = int.MinValue;
-            foreach (EngineGroup g in groups) launch = Math.Max(launch, g.ignition);
-            double thrust = 0;
-            foreach (EngineGroup g in groups) if (g.ignition == launch) thrust += g.thrustAsl;
-            return thrust / (twr * body.gravParameter / (body.Radius * body.Radius));
-        }
 
     }
 }

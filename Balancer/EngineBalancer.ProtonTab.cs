@@ -91,42 +91,12 @@ namespace RSSBalancer
                     if (!TryNum(pF[r, i], out rows[r][i]) || rows[r][i] <= 0) { status = "Wpisz poprawne wartości (wszystkie > 0)."; return; }
 
             Refresh();
-            // ogranicznik ciągu stopni na 100 % – prawdziwe silniki Protona pracują na pełnym ciągu (TKS 27.11: wszystkie
-            // silniki miały 50 %, a mod liczy mnożnik ciągu od obecnego przepływu – wyszłoby ×5,7 i limit suwaka)
+            // ogranicznik ciągu stopni na 100 % (ThrustTo100), potem obliczenie i zastosowanie
             ProtonTemplate.Result idp = new ProtonTemplate.Result();
-            int limited = 0;
-            if (ProtonTemplate.Identify(groups, idp.st) == null)
-                foreach (EngineGroup g1 in idp.st)
-                    if (g1 != null)
-                        foreach (Part p in g1.parts)
-                            foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
-                                if (e.thrustPercentage < 99.9f) { e.thrustPercentage = 100f; limited++; }
-            if (limited > 0) Refresh();
-            CelestialBody body = LaunchBody();
-            double g = body != null ? body.gravParameter / (body.Radius * body.Radius) : 9.80665;
-            ProtonTemplate.Result res = ProtonTemplate.Solve(groups, ShipMassNoClamps(), g, t);
-            if (res.ok)
-            {
-                List<EngineGroup> st = new List<EngineGroup>();
-                foreach (EngineGroup g2 in res.st) if (g2 != null) st.Add(g2);
-                // jak w Energii: mnożniki masy obejmują całą część (też masę z TweakScale itp.)
-                foreach (EngineGroup g2 in st)
-                {
-                    foreach (ModuleTankBalancer tb in g2.tanks) if (tb != null) tb.scaleWholePart = true;
-                    foreach (Part p in g2.parts)
-                        foreach (ModuleEngineBalancer eb in p.FindModulesImplementing<ModuleEngineBalancer>()) eb.scaleWholePart = true;
-                }
-                ApplyGroups(false);
-                foreach (EngineGroup g2 in st)
-                {
-                    foreach (ModuleTankBalancer tb in g2.tanks) if (tb != null && tb.part != null) tb.part.UpdateMass();
-                    foreach (Part p in g2.parts) if (p != null) p.UpdateMass();
-                    EngineGroups.FillTanks(g2);
-                }
-                ModuleEngineBalancer.NotifyEditor();
-                Refresh();
-            }
-            status = (limited > 0 ? "Ogranicznik ciągu " + limited + " silników stopni był poniżej 100 % – ustawiony na 100 %.\n" : "") +
+            int limited = ProtonTemplate.Identify(groups, idp.st) == null ? ThrustTo100(idp.st) : 0;
+            ProtonTemplate.Result res = ProtonTemplate.Solve(groups, ShipMassNoClamps(), LaunchG(), t);
+            if (res.ok) ApplyWholePart(new List<EngineGroup>(res.st));
+            status = LimitedNote(limited) +
                      res.message + (res.ok ? "\nZastosowano, zbiorniki stopni zatankowane do pełna. Zapisz rakietę (np. jako „PROTON-K TKS RSS”)." : "");
         }
 

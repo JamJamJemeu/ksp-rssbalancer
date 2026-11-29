@@ -71,6 +71,8 @@ namespace RSSBalancer
         }
 
         public static readonly List<Program> Programs = new List<Program>();
+        /// <summary>Rośnie przy każdym Reload – okna trzymające kopię listy (np. nazwy programów) wiedzą, kiedy ją odświeżyć.</summary>
+        public static int Version { get; private set; }
 
         /// <summary>Orbita wpisana w zakładce Program („pe-ap nachylenie”, puste = jak w pliku) – zastępuje wartość „autoOrbit” z pliku.</summary>
         public static string AutoOrbitOverride = "";
@@ -256,6 +258,7 @@ namespace RSSBalancer
         public static void Reload()
         {
             VehicleProfile.Reload();
+            Version++;
             Programs.Clear();
             try
             {
