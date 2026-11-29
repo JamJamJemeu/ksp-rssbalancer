@@ -82,7 +82,7 @@ namespace RSSBalancer
             }
             if (GUILayout.Button("Cofnij zmiany"))
             {
-                foreach (EngineGroup g in groups) { g.isp = g.appliedIsp; g.thrust = g.appliedThrust; }
+                foreach (EngineGroup g in groups) { g.isp = g.appliedIsp; g.thrust = g.appliedThrust; g.dry = g.appliedDry; g.fuel = g.appliedFuel; }
                 status = null;
             }
             GUILayout.EndHorizontal();

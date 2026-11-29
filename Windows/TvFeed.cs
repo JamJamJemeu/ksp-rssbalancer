@@ -22,6 +22,7 @@ namespace RSSBalancer
         public float Near = 0.05f;
         private readonly int w, h;
         private string error;
+        private float lastRender = -1f;
         public string Error { get { return error; } }
 
         public TvFeed(int width, int height) { w = width; h = height; }
@@ -58,6 +59,10 @@ namespace RSSBalancer
         {
             Init();
             if (!Ok) return;
+            // telewizor jak prawdziwy: ~25 klatek/s (tv.fps) – kopie kamer lotu kosztują tyle co drugi widok gry
+            double fps = Tun.D("tv.fps");
+            if (fps > 0 && Time.unscaledTime - lastRender < 1.0 / fps - 0.002) return;
+            lastRender = Time.unscaledTime;
             try
             {
                 Quaternion rot = Quaternion.LookRotation(fwd, up);

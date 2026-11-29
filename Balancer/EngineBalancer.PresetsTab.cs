@@ -6,47 +6,15 @@ using UnityEngine;
 
 namespace RSSBalancer
 {
-    /// <summary>Okno F8: zakładki MechJeb i Presety.</summary>
+    /// <summary>Okno F8: zakładka Presety (mnożniki grup silników zapisane pod nazwą).</summary>
     public partial class EngineBalancer
     {
-        // ================================================================== zakładka: MechJeb
-        private void DrawMechJebTab()
-        {
-            if (!mjLoaded) { MechJebPresets.Reload(); mjLoaded = true; }
-            GUILayout.Label("Presety ustawień MechJeba (Ascent Guidance / PVG, przepustnica, staging) z plików\nGameData/RSSBalancer/PluginData/MechJeb/*.cfg. „Wczytaj” wpisuje je do MechJeba na tym statku – także w locie.");
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Odśwież listę", GUILayout.Width(140f))) { MechJebPresets.Reload(); status = "Znaleziono presetów: " + MechJebPresets.Presets.Count; }
-            GUILayout.Label(MechJebPresets.MechJebPresent ? "MechJeb na statku: tak" : "MechJeb na statku: nie");
-            GUILayout.EndHorizontal();
-            if (MechJebPresets.Presets.Count == 0) { GUILayout.Label("Brak presetów w folderze."); return; }
-            mjScroll = GUILayout.BeginScrollView(mjScroll, GUILayout.Height(320f));
-            foreach (MechJebPresets.Preset p in MechJebPresets.Presets)
-            {
-                GUILayout.BeginVertical(GUI.skin.box);
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(p.name + "  (" + p.file + ")");
-                if (GUILayout.Button("Wczytaj", GUILayout.Width(90f))) status = MechJebPresets.Apply(p);
-                GUILayout.EndHorizontal();
-                foreach (string d in p.description) GUILayout.Label("• " + d);
-                GUILayout.EndVertical();
-            }
-            GUILayout.EndScrollView();
-        }
-
         // ================================================================== zakładka: Presety
 
         private void DrawPresetsTab()
         {
+            BeginSection("Zapisz obecne ustawienia");
             GUILayout.Label("Preset zapamiętuje ISP × i Ciąg × każdej grupy silników oraz masę pustych × i paliwo × jej zbiorników.");
-            if (GUILayout.Button("Wczytaj presety ponownie (bez restartu gry)"))
-            {
-                int n = PresetStore.Reload();
-                pendingDelete = null;
-                status = string.IsNullOrEmpty(PresetStore.LastError)
-                    ? "Wczytano presety: " + n + " (presets.cfg + folder PluginData\\Presets)."
-                    : PresetStore.LastError;
-            }
-
             GUILayout.BeginHorizontal();
             presetName = GUILayout.TextField(presetName ?? "", 40, GUILayout.ExpandWidth(true));
             if (GUILayout.Button("Z rakiety", GUILayout.Width(75f)))
@@ -77,16 +45,30 @@ namespace RSSBalancer
                 }
                 pendingDelete = null;
             }
+            EndSection();
 
+            BeginSection("Zapisane presety");
+            if (GUILayout.Button("Wczytaj presety ponownie (bez restartu gry)"))
+            {
+                int n = PresetStore.Reload();
+                pendingDelete = null;
+                status = string.IsNullOrEmpty(PresetStore.LastError)
+                    ? "Wczytano presety: " + n + " (presets.cfg + folder PluginData/Presets)."
+                    : PresetStore.LastError;
+            }
             if (PresetStore.Presets.Count == 0)
             {
                 GUILayout.Label("Brak zapisanych presetów.");
+                EndSection();
                 return;
             }
 
+            // usunięcie dopiero po narysowaniu listy (nie zmieniamy listy w trakcie pętli)
+            Preset toDelete = null;
             presetScroll = GUILayout.BeginScrollView(presetScroll, GUILayout.Height(Mathf.Min(200f, 28f * PresetStore.Presets.Count + 8f)));
-            foreach (Preset p in new List<Preset>(PresetStore.Presets))
+            for (int i = 0; i < PresetStore.Presets.Count; i++)
             {
+                Preset p = PresetStore.Presets[i];
                 GUILayout.BeginHorizontal();
                 GUILayout.Label(p.name + "  (" + p.Summary() + ")" +
                                 (string.IsNullOrEmpty(p.description) ? "" : "\n" + p.description), GUILayout.ExpandWidth(true));
@@ -100,11 +82,7 @@ namespace RSSBalancer
 
                 if (pendingDelete == p)
                 {
-                    if (GUILayout.Button("Na pewno?", GUILayout.Width(75f)))
-                    {
-                        status = PresetStore.Delete(p) ? "Usunięto: " + p.name : PresetStore.LastError;
-                        pendingDelete = null;
-                    }
+                    if (GUILayout.Button("Na pewno?", GUILayout.Width(75f))) toDelete = p;
                 }
                 else
                 {
@@ -116,6 +94,12 @@ namespace RSSBalancer
                 GUILayout.EndHorizontal();
             }
             GUILayout.EndScrollView();
+            EndSection();
+            if (toDelete != null)
+            {
+                status = PresetStore.Delete(toDelete) ? "Usunięto: " + toDelete.name : PresetStore.LastError;
+                pendingDelete = null;
+            }
 
             if (!string.IsNullOrEmpty(PresetStore.LastError) && string.IsNullOrEmpty(status))
                 GUILayout.Label(PresetStore.LastError);

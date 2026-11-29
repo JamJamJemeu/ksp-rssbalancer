@@ -13,8 +13,7 @@ namespace RSSBalancer
 
         private void DrawShipTab()
         {
-            GUILayout.Label("Ustawia wszystkie silniki statku naraz.");
-
+            BeginSection("Wszystkie silniki statku naraz");
             GUILayout.Label("ISP ×: " + ispMult.ToString("F2"));
             ispMult = Slider(ispMult, ModuleEngineBalancer.MinIspMult, ModuleEngineBalancer.MaxIspMult);
             GUILayout.Space(4f);
@@ -24,13 +23,13 @@ namespace RSSBalancer
             GUILayout.Space(8f);
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Apply"))
+            if (GUILayout.Button("Zastosuj"))
             {
                 SetAll(ispMult, thrustMult);
                 ApplyGroups(false);
                 status = "Zastosowano do całego statku.";
             }
-            if (GUILayout.Button("Reset"))
+            if (GUILayout.Button("Przywróć oryginał"))
             {
                 ispMult = 1f;
                 thrustMult = 1f;
@@ -50,8 +49,10 @@ namespace RSSBalancer
                 status = "Przywrócono oryginalne wartości silników (ISP, ciąg, masa) i masy pustych zbiorników (paliwo bez zmian).";
             }
             GUILayout.EndHorizontal();
+            GUILayout.Label("„Przywróć oryginał” – ISP, ciąg i masa silników ×1, masa pustych zbiorników ×1 (paliwo zostaje).");
+            EndSection();
 
-            GUILayout.Space(10f);
+            BeginSection("Δv i TWR");
             double vac, asl;
             bool hasVac = StockDeltaV.TotalVac(out vac);
             bool hasAsl = StockDeltaV.TotalAsl(out asl);
@@ -70,6 +71,7 @@ namespace RSSBalancer
             }
             GUILayout.EndHorizontal();
             GUILayout.Label("Mnoży ISP wszystkich grup o ten sam współczynnik – dokładne, bo Δv rośnie razem z ISP.");
+            EndSection();
 
             GUILayout.Label("Ekrany w locie, dziennik i efekty (Krzyż Korolewa, gorące rozdzielenie): zakładka Ustawienia.");
         }

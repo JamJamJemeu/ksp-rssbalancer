@@ -108,6 +108,7 @@ namespace RSSBalancer
             A("Podejście i lądowanie", "hac.em", "600", "m", "HAC – zapas energii");
             A("Podejście i lądowanie", "taem.v", "800", "m/s", "TAEM – prędkość początku");
             A("Podejście i lądowanie", "taem.dist", "100000", "m", "TAEM – odległość początku");
+            A("Ekrany", "tv.fps", "25", "1/s", "Ekrany TV КУРС/ПУМ – klatek na sekundę (0 = każda klatka gry)");
         }
 
         public static string GlobalFile

@@ -138,7 +138,7 @@ namespace RSSBalancer
             }
             catch (Exception ex) { errs += "\n" + ex.Message; }
             Defs.Sort((a, b) => string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
-            LoadReport = "Wzorce z plików: " + Defs.Count + " (plików " + files + ", folder PluginData\\Rakiety)" + errs;
+            LoadReport = "Wzorce z plików: " + Defs.Count + " (plików " + files + ", folder PluginData/Rakiety)" + errs;
         }
 
         private static double D(ConfigNode n, string k, double def = 0)

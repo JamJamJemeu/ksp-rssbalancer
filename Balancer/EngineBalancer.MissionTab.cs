@@ -11,6 +11,8 @@ namespace RSSBalancer
     {
         // ================================================================== zakładka: Misja
 
+        private static readonly string[] MissionModes = { "Orbita celu", "Lądowanie", "Lądowanie + powrót" };
+
         private void DrawMissionTab()
         {
             CelestialBody launch = LaunchBody();
@@ -33,6 +35,7 @@ namespace RSSBalancer
             List<CelestialBody> targets = DeltaVPlanner.Targets(launch);
             if (targetIdx >= targets.Count) targetIdx = -1;
 
+            BeginSection("Start i cel");
             GUILayout.Label("Start z: " + DeltaVPlanner.Name(launch));
 
             GUILayout.BeginHorizontal();
@@ -67,8 +70,9 @@ namespace RSSBalancer
             CelestialBody target = targetIdx < 0 ? null : targets[targetIdx];
             DvPlan p = DeltaVPlanner.Plan(launch, target, alt * 1000.0, lat);
 
-            GUILayout.Space(6f);
-            GUILayout.BeginVertical("box");
+            EndSection();
+
+            BeginSection("Potrzebna Δv");
             Row("Na orbitę " + alt.ToString("F0") + " km", p.toOrbit);
             double required = p.toOrbit;
 
@@ -81,7 +85,7 @@ namespace RSSBalancer
                 else Row("Lądowanie", p.landing);
 
                 GUILayout.Space(4f);
-                missionMode = GUILayout.Toolbar(missionMode, new[] { "Orbita celu", "Lądowanie", "Lądowanie + powrót" });
+                missionMode = GUILayout.Toolbar(missionMode, MissionModes);
 
                 Row("Razem do orbity " + tn, p.ToTargetOrbit);
                 Row("Razem z lądowaniem", p.ToLanding);
@@ -89,11 +93,10 @@ namespace RSSBalancer
 
                 required = missionMode == 0 ? p.ToTargetOrbit : (missionMode == 1 ? p.ToLanding : p.RoundTrip);
             }
-            GUILayout.EndVertical();
-
             GUILayout.Label("Szacunek: transfery Hohmanna, bez zmiany nachylenia orbity, dokładność ok. ±10%. Doliczone straty na grawitację i opór przy starcie.");
+            EndSection();
 
-            GUILayout.Space(6f);
+            BeginSection("Rakieta");
             double vac;
             if (StockDeltaV.TotalVac(out vac))
             {
@@ -108,6 +111,7 @@ namespace RSSBalancer
             {
                 GUILayout.Label("Potrzeba: " + Ms(required) + "    (brak danych Δv rakiety)");
             }
+            EndSection();
         }
 
     }

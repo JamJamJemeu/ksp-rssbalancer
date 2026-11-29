@@ -99,6 +99,17 @@ namespace RSSBalancer
             InputLockManager.RemoveControlLock(LockId);
         }
 
+        // Blokada klawiszy gry, gdy kursor jest nad oknem (wpisywanie liczb nie odpala stage'ów). Zdejmowana też przy
+        // ukryciu okna i interfejsu (F2) – inaczej zostawała, jeśli kursor był nad oknem w chwili ukrycia.
+        private bool locked;
+        private void SetLock(bool on)
+        {
+            if (on == locked) return;
+            locked = on;
+            if (on) InputLockManager.SetControlLock(ControlTypes.All, LockId);
+            else InputLockManager.RemoveControlLock(LockId);
+        }
+
         private void Update()
         {
             if (Input.GetKeyDown(KeyCode.F8))
@@ -109,10 +120,7 @@ namespace RSSBalancer
                     if (string.IsNullOrEmpty(presetName)) presetName = CurrentShipName();
                     Refresh();
                 }
-                else
-                {
-                    InputLockManager.RemoveControlLock(LockId);
-                }
+                else SetLock(false);
             }
 
             if (show && Time.realtimeSinceStartup > nextRefresh)
@@ -124,7 +132,7 @@ namespace RSSBalancer
 
         private void OnGUI()
         {
-            if (!show || Hud.Hidden) return;
+            if (!show || Hud.Hidden) { SetLock(false); return; }
 
             float sc = Mathf.Clamp(BalancerSettings.WindowScale, 0.6f, 1.6f);
             Matrix4x4 old = GUI.matrix;
@@ -139,10 +147,7 @@ namespace RSSBalancer
             GUI.skin.label.wordWrap = wrap;
 
             // Kursor nad oknem = gra nie reaguje na klawisze (wpisywanie liczb i nazw nie odpala stage'ów itd.)
-            if (window.Contains(Event.current.mousePosition))
-                InputLockManager.SetControlLock(ControlTypes.All, LockId);
-            else
-                InputLockManager.RemoveControlLock(LockId);
+            SetLock(window.Contains(Event.current.mousePosition));
             GUI.matrix = old;
         }
 
@@ -240,6 +245,26 @@ namespace RSSBalancer
         }
 
         // ================================================================== pomocnicze
+
+        private static GUIStyle sectionStyle;
+        /// <summary>Nagłówek sekcji w ramce – wszystkie zakładki dzielą się na takie sekcje.</summary>
+        private static void BeginSection(string title)
+        {
+            if (sectionStyle == null) sectionStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold };
+            GUILayout.BeginVertical("box");
+            GUILayout.Label(title, sectionStyle);
+        }
+        private static void EndSection() { GUILayout.EndVertical(); GUILayout.Space(6f); }
+
+        /// <summary>Przełącznik z opisem; zwraca nową wartość.</summary>
+        private static bool Check(bool value, string label, float indent = 0f)
+        {
+            if (indent > 0) { GUILayout.BeginHorizontal(); GUILayout.Space(indent); }
+            bool v = GUILayout.Toggle(value, " " + label);
+            if (indent > 0) GUILayout.EndHorizontal();
+            return v;
+        }
+
 
         private double CurrentTwr()
         {

@@ -10,26 +10,7 @@ namespace RSSBalancer
     /// </summary>
     public partial class EngineBalancer
     {
-        private static GUIStyle sectionStyle;
         private string layoutStatus = "";
-
-        /// <summary>Nagłówek sekcji w ramce.</summary>
-        private static void BeginSection(string title)
-        {
-            if (sectionStyle == null) sectionStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold };
-            GUILayout.BeginVertical("box");
-            GUILayout.Label(title, sectionStyle);
-        }
-        private static void EndSection() { GUILayout.EndVertical(); GUILayout.Space(6f); }
-
-        /// <summary>Przełącznik z opisem; zwraca nową wartość.</summary>
-        private static bool Check(bool value, string label, float indent = 0f)
-        {
-            if (indent > 0) { GUILayout.BeginHorizontal(); GUILayout.Space(indent); }
-            bool v = GUILayout.Toggle(value, " " + label);
-            if (indent > 0) GUILayout.EndHorizontal();
-            return v;
-        }
 
         private void DrawSettingsTab()
         {
@@ -119,7 +100,7 @@ namespace RSSBalancer
             if (fl != BalancerSettings.FlightLog) { BalancerSettings.FlightLog = fl; save = true; }
             if (BalancerSettings.FlightLog)
                 GUILayout.Label(string.IsNullOrEmpty(FlightLogger.CurrentFile)
-                    ? "   Dziennik zacznie się przy starcie. Pliki: GameData\\RSSBalancer\\PluginData\\Logs\\"
+                    ? "   Dziennik zacznie się przy starcie. Pliki: GameData/RSSBalancer/PluginData/Logs/"
                     : "   Ostatni dziennik: " + FlightLogger.CurrentFile);
             VesselCleaner.Show = Check(VesselCleaner.Show, "Sprzątanie statków – wyszukiwanie, zaznaczanie wielu i usuwanie (odłamki, asteroidy…)");
             GUI.enabled = HighLogic.LoadedSceneIsFlight;

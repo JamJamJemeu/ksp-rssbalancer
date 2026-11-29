@@ -93,7 +93,7 @@ namespace RSSBalancer
                     if (d.builtin < 0 && RocketEntry(d.name, d.aliases + " " + d.file, q, d.stages.Count + " st.")) shown++;
                 if (shown == 0) GUILayout.Label("Nic nie pasuje do „" + rocketSearch + "”.");
                 GUILayout.EndScrollView();
-                GUILayout.Label("✓ = pasuje do rakiety w VAB. Wzorce z plików: PluginData\\Rakiety\\*.cfg");
+                GUILayout.Label("✓ = pasuje do rakiety w VAB. Wzorce z plików: PluginData/Rakiety/*.cfg");
                 if (GUILayout.Button("Wczytaj pliki wzorców ponownie")) { RocketTemplates.Reload(); rocketDetectAt = -1f; rFFor = null; status = RocketTemplates.LoadReport; }
                 GUILayout.EndVertical();
             }
@@ -148,7 +148,7 @@ namespace RSSBalancer
                 Refresh();
                 RocketTemplates.RocketDef d = SelectedDefForStaging();
                 stagingCheck = d == null
-                    ? new List<RocketTemplates.CheckLine> { new RocketTemplates.CheckLine(3, "Brak zasad stagingu dla „" + rocketSelName + "” w PluginData\\Rakiety") }
+                    ? new List<RocketTemplates.CheckLine> { new RocketTemplates.CheckLine(3, "Brak zasad stagingu dla „" + rocketSelName + "” w PluginData/Rakiety") }
                     : RocketTemplates.CheckStaging(d, groups, GetParts());
             }
             if (stagingCheck != null && GUILayout.Button("Ukryj", GUILayout.Width(60f))) stagingCheck = null;
