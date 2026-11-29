@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using UnityEngine;
+using static RSSBalancer.Draw;
 
 namespace RSSBalancer
 {
@@ -16,44 +17,19 @@ namespace RSSBalancer
     {
         private const int WindowId = 0x55534931;
         private const float W = 300f, H = 468f, R = 112f;
-        private static bool show, knots, loaded;
-        private static Rect win = new Rect(40, 300, W, H);
-        private static string CfgFile { get { return Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), Path.Combine("PluginData", "us.cfg")); } }
+        private static readonly WindowPrefs P = new WindowPrefs("Prędkościomierz УС", "us.cfg", new Rect(40, 300, W, H), false);
+        private static bool knots;
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         private const double Rho0 = 1.225, Kmh = 3.6, Kt = 1.943844;
 
-        public static bool Show { get { Load(); return show; } set { Load(); show = value; Save(); } }
+        public static bool Show { get { Load(); return P.Show; } set { Load(); P.Show = value; } }
 
-        private static void Load()
-        {
-            if (loaded) return; loaded = true;
-            try
-            {
-                if (!File.Exists(CfgFile)) return;
-                ConfigNode n = ConfigNode.Load(CfgFile);
-                show = n.GetValue("show") == "True";
-                knots = n.GetValue("unit") == "kt";
-                float x, y;
-                if (float.TryParse(n.GetValue("x"), NumberStyles.Float, Inv, out x) && float.TryParse(n.GetValue("y"), NumberStyles.Float, Inv, out y)) { win.x = x; win.y = y; }
-            }
-            catch { }
-        }
+        private static void Load() { if (P.Load()) { knots = P.Get("unit") == "kt"; Save(false); } }
+        private static void Save(bool write = true) { P.Set("unit", knots ? "kt" : "kmh"); if (write) P.Save(); }
 
-        private static void Save()
-        {
-            try
-            {
-                ConfigNode n = new ConfigNode();
-                n.AddValue("show", show ? "True" : "False");
-                n.AddValue("unit", knots ? "kt" : "kmh");
-                n.AddValue("x", win.x.ToString(Inv)); n.AddValue("y", win.y.ToString(Inv));
-                n.Save(CfgFile);
-            }
-            catch { }
-        }
-
-        private Texture2D px, disc;
+        private Texture2D disc;
         private static Texture2D texKmh, texKt, texNeedle, texTop, cellTex;
+        private GUIStyle sWin;
         private GUIStyle sNum, sFace, sSmall, sCap, sTitle, sDrum, sCnt, sBtn;
         private bool styled;
 
@@ -67,19 +43,16 @@ namespace RSSBalancer
         private void OnGUI()
         {
             Load();
-            if (!show || !HighLogic.LoadedSceneIsFlight || FlightGlobals.ActiveVessel == null || Hud.Hidden) return;
+            if (!P.Show || !HighLogic.LoadedSceneIsFlight || FlightGlobals.ActiveVessel == null || Hud.Hidden) return;
             TelemetryWindow.EnsureSkin();
             if (!styled) MakeStyles();
-            win.x = Mathf.Clamp(win.x, -W + 80, Screen.width - 80);
-            win.y = Mathf.Clamp(win.y, 0, Screen.height - 40);
-            Rect r = GUI.Window(WindowId, win, DrawWindow, "", new GUIStyle());
-            if (r.x != win.x || r.y != win.y) { win = r; if (Event.current.type == EventType.MouseUp) Save(); }
+            if (sWin == null) sWin = new GUIStyle();
+            P.Moved(GUI.Window(WindowId, P.Place(W, H), DrawWindow, "", sWin));
         }
 
         private void MakeStyles()
         {
             styled = true;
-            px = new Texture2D(1, 1); px.SetPixel(0, 0, Color.white); px.Apply();
             // tarcza: czarne koło, lekko jaśniejsze w środku, wygładzona krawędź (jak ВЭМ-72 w AP-28)
             const int N = 256;
             disc = new Texture2D(N, N, TextureFormat.ARGB32, false);
@@ -120,24 +93,12 @@ namespace RSSBalancer
         // skala: km/h 0–600 (cyfry ×100: 0…6), węzły 0–350 (cyfry ×10: 0, 5 … 35); 300° łuku od lewego dołu do prawego dołu
         private static double ScaleMax { get { return knots ? 350 : 600; } }
         private static float Ang(double val) { return (float)(-150 + 300 * Math.Max(0, Math.Min(val, ScaleMax)) / ScaleMax); }
-        private static Vector2 Pol(Vector2 c, float deg, float r) { float a = deg * Mathf.Deg2Rad; return new Vector2(c.x + r * Mathf.Sin(a), c.y - r * Mathf.Cos(a)); }
 
-        private void Line(Vector2 a, Vector2 b, Color c, float w)
-        {
-            Vector2 d = b - a; float len = d.magnitude; if (len < 0.1f) return;
-            Matrix4x4 m = GUI.matrix; Color oc = GUI.color;
-            GUI.color = c;
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg, a);
-            GUI.DrawTexture(new Rect(a.x, a.y - w / 2, len, w), px);
-            GUI.matrix = m; GUI.color = oc;
-        }
-        private void Fill(Rect r, Color c) { Color oc = GUI.color; GUI.color = c; GUI.DrawTexture(r, px); GUI.color = oc; }
         private void Frame(Rect r, Color c, float w)
         {
             Fill(new Rect(r.x, r.y, r.width, w), c); Fill(new Rect(r.x, r.yMax - w, r.width, w), c);
             Fill(new Rect(r.x, r.y, w, r.height), c); Fill(new Rect(r.xMax - w, r.y, w, r.height), c);
         }
-        private void Brass(float x, float y, float sz) { Color oc = GUI.color; GUI.color = BrassC; GUI.DrawTexture(new Rect(x, y, sz, sz), SovietSkin.Screw); GUI.color = oc; }
 
         private void DrawWindow(int id)
         {
@@ -220,6 +181,5 @@ namespace RSSBalancer
             GUI.Label(new Rect(r.x - 10, r.yMax + 2, r.width + 20, 14), cap, sCap);
         }
 
-        private static void Screw(float x, float y) { GUI.DrawTexture(new Rect(x, y, 12, 12), SovietSkin.Screw); }
     }
 }

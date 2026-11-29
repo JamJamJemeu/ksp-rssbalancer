@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using UnityEngine;
+using static RSSBalancer.Draw;
 
 namespace RSSBalancer
 {
@@ -17,45 +18,13 @@ namespace RSSBalancer
     [KSPAddon(KSPAddon.Startup.Flight, false)]
     public class BuranCrt : MonoBehaviour
     {
-        private static bool show, loaded;
-        private static Rect win = new Rect(80, 120, 440, 400);
-        private static string CfgFile { get { return Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), Path.Combine("PluginData", "crt.cfg")); } }
+        private static readonly WindowPrefs P = new WindowPrefs("Wyświetlacz Burana (CRT)", "crt.cfg", new Rect(80, 120, 440, 400), false);
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-        public static bool Show
-        {
-            get { Load(); return show; }
-            set { Load(); show = value; Save(); }
-        }
-
-        private static void Load()
-        {
-            if (loaded) return; loaded = true;
-            try
-            {
-                if (!File.Exists(CfgFile)) return;
-                ConfigNode n = ConfigNode.Load(CfgFile);
-                show = n.GetValue("show") == "True";
-                float x, y;
-                if (float.TryParse(n.GetValue("x"), NumberStyles.Float, Inv, out x) && float.TryParse(n.GetValue("y"), NumberStyles.Float, Inv, out y)) { win.x = x; win.y = y; }
-            }
-            catch { }
-        }
-
-        private static void Save()
-        {
-            try
-            {
-                ConfigNode n = new ConfigNode();
-                n.AddValue("show", show ? "True" : "False");
-                n.AddValue("x", win.x.ToString(Inv)); n.AddValue("y", win.y.ToString(Inv));
-                n.Save(CfgFile);
-            }
-            catch { }
-        }
+        public static bool Show { get { return P.Show; } set { P.Show = value; } }
+        private static void Save() { P.Save(); }
 
         private static readonly Color G = new Color(0.25f, 1f, 0.35f), GD = new Color(0.12f, 0.5f, 0.17f), Y = new Color(1f, 0.9f, 0.2f), R = new Color(1f, 0.3f, 0.25f), W = new Color(0.85f, 1f, 0.85f);
-        private Texture2D px;
         private GUIStyle lbl, lblR, lblC, big;
         private const float PW = 420, PH = 360;
 
@@ -64,48 +33,22 @@ namespace RSSBalancer
         private void OnGUI()
         {
             if (!HighLogic.LoadedSceneIsFlight || !Show || FlightGlobals.ActiveVessel == null) return;
-            if (px == null)
+            if (lbl == null)
             {
-                px = new Texture2D(1, 1); px.SetPixel(0, 0, Color.white); px.Apply();
                 lbl = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, wordWrap = false, padding = new RectOffset(0, 0, 0, 0) };
                 lblR = new GUIStyle(lbl) { alignment = TextAnchor.MiddleRight };
                 lblC = new GUIStyle(lbl) { alignment = TextAnchor.MiddleCenter };
                 big = new GUIStyle(lbl) { fontSize = 16 };
             }
-            Rect r = GUI.Window(0x42D4A1, win, DrawWindow, "Buran – wyświetlacz (CRT)");
-            if (r.x != win.x || r.y != win.y) win = r;
+            P.Moved(GUI.Window(0x42D4A1, P.Place(440, 400), DrawWindow, "Buran – wyświetlacz (CRT)"));
         }
 
         // ------------------------------------------------------------------ rysowanie
 
-        private void Line(Vector2 a, Vector2 b, Color c, float w = 1.5f)
-        {
-            Vector2 d = b - a; float len = d.magnitude; if (len < 0.1f) return;
-            float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
-            Matrix4x4 m = GUI.matrix; Color oc = GUI.color;
-            GUI.color = c;
-            GUIUtility.RotateAroundPivot(ang, a);
-            GUI.DrawTexture(new Rect(a.x, a.y - w / 2, len, w), px);
-            GUI.matrix = m; GUI.color = oc;
-        }
-        private void Box(Rect r, Color c, float w = 1.2f)
-        {
-            Line(new Vector2(r.xMin, r.yMin), new Vector2(r.xMax, r.yMin), c, w); Line(new Vector2(r.xMax, r.yMin), new Vector2(r.xMax, r.yMax), c, w);
-            Line(new Vector2(r.xMax, r.yMax), new Vector2(r.xMin, r.yMax), c, w); Line(new Vector2(r.xMin, r.yMax), new Vector2(r.xMin, r.yMin), c, w);
-        }
-        private void Fill(Rect r, Color c) { Color oc = GUI.color; GUI.color = c; GUI.DrawTexture(r, px); GUI.color = oc; }
         private void Text(float x, float y, string t, Color c, GUIStyle st = null, float w = 120)
         {
             st = st ?? lbl; st.normal.textColor = c; GUI.Label(new Rect(x, y - 8, w, 16), t, st);
         }
-        private void Tri(Vector2 tip, float dir, Color c, float s = 7)   // dir: 0 = w prawo, 180 = w lewo
-        {
-            float a = dir * Mathf.Deg2Rad;
-            Vector2 f = new Vector2(Mathf.Cos(a), Mathf.Sin(a)), n = new Vector2(-f.y, f.x);
-            Vector2 b1 = tip - f * s + n * s * 0.6f, b2 = tip - f * s - n * s * 0.6f;
-            Line(tip, b1, c); Line(b1, b2, c); Line(b2, tip, c);
-        }
-
         /// <summary>Pionowa taśma wartości z bieżącą wartością (trójkąt) i zadaną (kreska).</summary>
         private void Tape(Rect r, string title, double val, double cmd, double min, double max, double step, string fmt)
         {

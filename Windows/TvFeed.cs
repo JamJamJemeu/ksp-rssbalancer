@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 
 namespace RSSBalancer
@@ -82,6 +83,74 @@ namespace RSSBalancer
             foreach (GameObject go in objs) if (go != null) UnityEngine.Object.Destroy(go);
             objs.Clear(); cams.Clear(); kinds.Clear();
             if (Texture != null) { Texture.Release(); UnityEngine.Object.Destroy(Texture); Texture = null; }
+        }
+    }
+
+    /// <summary>Ekran telewizyjny pulpitów (КУРС, ПУМ): kineskop, celownik peryskopu ВСК i rzutowanie kierunków.</summary>
+    public static class TvScreen
+    {
+        private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+        private static readonly float[] RingsWide = { 5f, 10f, 20f }, RingsMid = { 2f, 5f }, RingsNarrow = { 0.5f, 1f, 2f };
+        public static readonly Color Dark = new Color(0.027f, 0.063f, 0.035f);
+
+        /// <summary>Kineskop: ramka, ciemne tło, obraz z kamery (lekko zielony, jak monochromatyczny TV).</summary>
+        public static void Tube(Rect r, TvFeed tv, bool on)
+        {
+            Ap28Skin.TvBezel(r);
+            Image(r, tv, on);
+        }
+
+        /// <summary>Obraz z kamery albo ciemny ekran, bez ramki (ramka jest w grafice pulpitu).</summary>
+        public static void Image(Rect r, TvFeed tv, bool on)
+        {
+            if (on && tv != null && tv.Ok)
+            {
+                Color oc = GUI.color;
+                GUI.color = new Color(0.80f, 0.93f, 0.82f, 1f);
+                GUI.DrawTexture(r, tv.Texture, ScaleMode.StretchToFill, false);
+                GUI.color = oc;
+            }
+            else Draw.Fill(r, Dark);
+        }
+
+        /// <summary>Celownik peryskopu ВСК: krzyż z podziałką i kręgi co 2°/5°/10° (dla bieżącego pola widzenia).</summary>
+        public static void Reticle(Rect r, float fov, Color c, GUIStyle lbl)
+        {
+            Vector2 ctr = r.center;
+            float k = (r.height / 2) / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+            Draw.Line(new Vector2(r.xMin + 8, ctr.y), new Vector2(ctr.x - 10, ctr.y), c, 1.2f);
+            Draw.Line(new Vector2(ctr.x + 10, ctr.y), new Vector2(r.xMax - 8, ctr.y), c, 1.2f);
+            Draw.Line(new Vector2(ctr.x, r.yMin + 8), new Vector2(ctr.x, ctr.y - 10), c, 1.2f);
+            Draw.Line(new Vector2(ctr.x, ctr.y + 10), new Vector2(ctr.x, r.yMax - 8), c, 1.2f);
+            float[] rings = fov > 30 ? RingsWide : fov > 10 ? RingsMid : RingsNarrow;
+            Color ringCol = new Color(c.r, c.g, c.b, 0.55f), textCol = new Color(c.r, c.g, c.b, 0.8f);
+            foreach (float a in rings)
+            {
+                float rr = k * Mathf.Tan(a * Mathf.Deg2Rad);
+                if (rr > r.height / 2 - 4) continue;
+                Draw.Circle(ctr, rr, ringCol, 1f, 48);
+                lbl.normal.textColor = textCol;
+                GUI.Label(new Rect(ctr.x + rr * 0.72f + 2, ctr.y - rr * 0.72f - 14, 40, 12), a.ToString("0.#", Inv) + "°", lbl);
+            }
+            // podziałka na krzyżu co 5° (szerokie pole), 1° albo 0,5°
+            float step = fov > 30 ? 5f : fov > 10 ? 1f : 0.5f;
+            for (float a = step; a < fov / 2; a += step)
+            {
+                float d = k * Mathf.Tan(a * Mathf.Deg2Rad);
+                if (d > r.width / 2 - 8) break;
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Draw.Line(new Vector2(ctr.x + s * d, ctr.y - 3), new Vector2(ctr.x + s * d, ctr.y + 3), c, 1f);
+                    if (d < r.height / 2 - 8) Draw.Line(new Vector2(ctr.x - 3, ctr.y + s * d), new Vector2(ctr.x + 3, ctr.y + s * d), c, 1f);
+                }
+            }
+        }
+
+        /// <summary>Rzutuje kierunek (kąty od osi, °) na ekran o polu widzenia fov (pionowym).</summary>
+        public static Vector2 Project(Rect r, float fov, double azDeg, double elDeg)
+        {
+            float k = (r.height / 2) / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+            return new Vector2(r.center.x + k * Mathf.Tan((float)azDeg * Mathf.Deg2Rad), r.center.y - k * Mathf.Tan((float)elDeg * Mathf.Deg2Rad));
         }
     }
 }

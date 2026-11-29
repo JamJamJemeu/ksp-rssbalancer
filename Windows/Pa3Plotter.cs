@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using UnityEngine;
+using static RSSBalancer.Draw;
 
 namespace RSSBalancer
 {
@@ -15,48 +16,27 @@ namespace RSSBalancer
     [KSPAddon(KSPAddon.Startup.Flight, false)]
     public class Pa3Plotter : MonoBehaviour
     {
-        private static bool show, loaded;
-        private static Rect win = new Rect(540, 120, 470, 560);
+        private static readonly WindowPrefs P = new WindowPrefs("Planszet ПА-3", "pa3.cfg", new Rect(540, 120, 470, 560), false);
         private static int scaleIdx = 2;
         private static readonly double[] Scales = { 10000, 20000, 40000, 80000 };   // szerokość kartki [m]
         private static bool centerOnPlane;
-        private static string CfgFile { get { return Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), Path.Combine("PluginData", "pa3.cfg")); } }
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-        public static bool Show
-        {
-            get { Load(); return show; }
-            set { Load(); show = value; Save(); }
-        }
+        public static bool Show { get { Load(); return P.Show; } set { Load(); P.Show = value; } }
 
         private static void Load()
         {
-            if (loaded) return; loaded = true;
-            try
-            {
-                if (!File.Exists(CfgFile)) return;
-                ConfigNode n = ConfigNode.Load(CfgFile);
-                show = n.GetValue("show") == "True";
-                centerOnPlane = n.GetValue("center") == "plane";
-                int si; if (int.TryParse(n.GetValue("scale"), out si)) scaleIdx = Mathf.Clamp(si, 0, Scales.Length - 1);
-                float x, y;
-                if (float.TryParse(n.GetValue("x"), NumberStyles.Float, Inv, out x) && float.TryParse(n.GetValue("y"), NumberStyles.Float, Inv, out y)) { win.x = x; win.y = y; }
-            }
-            catch { }
+            if (!P.Load()) return;
+            centerOnPlane = P.Get("center") == "plane";
+            int si; if (int.TryParse(P.Get("scale"), out si)) scaleIdx = Mathf.Clamp(si, 0, Scales.Length - 1);
+            Save(false);
         }
 
-        private static void Save()
+        private static void Save(bool write = true)
         {
-            try
-            {
-                ConfigNode n = new ConfigNode();
-                n.AddValue("show", show ? "True" : "False");
-                n.AddValue("center", centerOnPlane ? "plane" : "runway");
-                n.AddValue("scale", scaleIdx.ToString(Inv));
-                n.AddValue("x", win.x.ToString(Inv)); n.AddValue("y", win.y.ToString(Inv));
-                n.Save(CfgFile);
-            }
-            catch { }
+            P.Set("center", centerOnPlane ? "plane" : "runway");
+            P.Set("scale", scaleIdx.ToString(Inv));
+            if (write) P.Save();
         }
 
         // ---- ślad pisaka: szerokość/długość/wysokość co ~1 s (geograficznie – nie zależy od obrotu planety)
@@ -88,7 +68,6 @@ namespace RSSBalancer
             Grid = new Color(0.55f, 0.60f, 0.50f, 0.7f), Ink = new Color(0.10f, 0.12f, 0.35f), InkLight = new Color(0.25f, 0.30f, 0.60f, 0.8f),
             Plan = new Color(0.15f, 0.15f, 0.15f, 0.85f), Rwy = new Color(0.12f, 0.12f, 0.12f), Red = new Color(0.80f, 0.10f, 0.08f),
             Frame = new Color(0.20f, 0.22f, 0.20f), FrameLight = new Color(0.33f, 0.36f, 0.33f), Amber = new Color(1f, 0.78f, 0.30f), Green = new Color(0.55f, 0.95f, 0.55f);
-        private Texture2D px;
         private GUIStyle lbl, lblC, lblR, small, btn;
         private const float MW = 440, MH = 440;
 
@@ -97,50 +76,22 @@ namespace RSSBalancer
         private void OnGUI()
         {
             if (!HighLogic.LoadedSceneIsFlight || !Show || FlightGlobals.ActiveVessel == null || Hud.Hidden) return;
-            if (px == null)
+            if (lbl == null)
             {
-                px = new Texture2D(1, 1); px.SetPixel(0, 0, Color.white); px.Apply();
                 lbl = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, wordWrap = false, padding = new RectOffset(0, 0, 0, 0) };
                 lblC = new GUIStyle(lbl) { alignment = TextAnchor.MiddleCenter };
                 lblR = new GUIStyle(lbl) { alignment = TextAnchor.MiddleRight };
                 small = new GUIStyle(lbl) { fontSize = 10 };
                 btn = new GUIStyle(GUI.skin.button) { fontSize = 11, fontStyle = FontStyle.Bold, padding = new RectOffset(2, 2, 1, 1) };
             }
-            Rect r = GUI.Window(0x42D4A3, win, DrawWindow, "ПА-3 – planszet nawigacyjny");
-            if (r.x != win.x || r.y != win.y) win = r;
+            P.Moved(GUI.Window(0x42D4A3, P.Place(470, 560), DrawWindow, "ПА-3 – planszet nawigacyjny"));
         }
 
-        private void Line(Vector2 a, Vector2 b, Color c, float w = 1.5f)
-        {
-            Vector2 d = b - a; float len = d.magnitude; if (len < 0.1f) return;
-            float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
-            Matrix4x4 m = GUI.matrix; Color oc = GUI.color;
-            GUI.color = c;
-            GUIUtility.RotateAroundPivot(ang, a);
-            GUI.DrawTexture(new Rect(a.x, a.y - w / 2, len, w), px);
-            GUI.matrix = m; GUI.color = oc;
-        }
-        private void Dashed(Vector2 a, Vector2 b, Color c, float w = 1.3f, float dash = 7, float gap = 5)
-        {
-            Vector2 d = b - a; float len = d.magnitude; if (len < 0.1f) return;
-            Vector2 u = d / len;
-            for (float t = 0; t < len; t += dash + gap) Line(a + u * t, a + u * Mathf.Min(len, t + dash), c, w);
-        }
-        private void Fill(Rect r, Color c) { Color oc = GUI.color; GUI.color = c; GUI.DrawTexture(r, px); GUI.color = oc; }
-        private void Box(Rect r, Color c, float w = 1.2f)
-        {
-            Line(new Vector2(r.xMin, r.yMin), new Vector2(r.xMax, r.yMin), c, w); Line(new Vector2(r.xMax, r.yMin), new Vector2(r.xMax, r.yMax), c, w);
-            Line(new Vector2(r.xMax, r.yMax), new Vector2(r.xMin, r.yMax), c, w); Line(new Vector2(r.xMin, r.yMax), new Vector2(r.xMin, r.yMin), c, w);
-        }
         private void Text(float x, float y, string t, Color c, GUIStyle st = null, float w = 120)
         {
             st = st ?? lbl; st.normal.textColor = c; GUI.Label(new Rect(x, y - 8, w, 16), t, st);
         }
-        private void Circle(Vector2 c, float rad, Color col, float w = 1.3f)
-        {
-            Vector2 p = c + new Vector2(rad, 0);
-            for (int k = 1; k <= 24; k++) { float a = k * Mathf.PI * 2 / 24; Vector2 q = c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * rad; Line(p, q, col, w); p = q; }
-        }
+        private static void Circle(Vector2 c, float rad, Color col, float w = 1.3f) { Draw.Circle(c, rad, col, w, 24); }
 
         // układ pasa → ekran: x (wzdłuż kierunku lądowania) do góry, y (w prawo) w prawo
         private Rect map;
@@ -152,7 +103,7 @@ namespace RSSBalancer
         {
             Vessel v = FlightGlobals.ActiveVessel;
             FlightProgramRunner run = FlightProgramRunner.Instance;
-            Rect body = new Rect(6, 22, win.width - 12, win.height - 28);
+            Rect body = new Rect(6, 22, P.Rect.width - 12, P.Rect.height - 28);
             Fill(body, Frame);
             Box(body, FrameLight, 2f);
             map = new Rect(body.x + 9, body.y + 30, MW, MH);

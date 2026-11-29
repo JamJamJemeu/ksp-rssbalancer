@@ -17,61 +17,25 @@ namespace RSSBalancer
     {
         private const int WindowId = 0x52535355;
         private const float W = 430f, H = 318f;
-        private static bool show = true, loaded;
-        private static Rect win = new Rect(300, 80, W, H);
-        private static string CfgFile { get { return Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), Path.Combine("PluginData", "countdown.cfg")); } }
+        private static readonly WindowPrefs P = new WindowPrefs("Odliczanie", "countdown.cfg", new Rect(300, 80, W, H), true);
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         private GUIStyle sWin, sPlate, sPlateR, sCap, sDrum, sDrumBig, sUnit, sAmber, sLamp, sBtn;
         private bool styled;
 
-        public static bool Show
-        {
-            get { Load(); return show; }
-            set { Load(); show = value; Save(); }
-        }
-
-        private static void Load()
-        {
-            if (loaded) return; loaded = true;
-            try
-            {
-                if (!File.Exists(CfgFile)) return;
-                ConfigNode n = ConfigNode.Load(CfgFile);
-                show = n.GetValue("show") != "False";
-                float x, y;
-                if (float.TryParse(n.GetValue("x"), NumberStyles.Float, Inv, out x) && float.TryParse(n.GetValue("y"), NumberStyles.Float, Inv, out y)) { win.x = x; win.y = y; }
-            }
-            catch { }
-        }
-
-        private static void Save()
-        {
-            try
-            {
-                ConfigNode n = new ConfigNode();
-                n.AddValue("show", show ? "True" : "False");
-                n.AddValue("x", win.x.ToString(Inv)); n.AddValue("y", win.y.ToString(Inv));
-                n.Save(CfgFile);
-            }
-            catch { }
-        }
+        public static bool Show { get { return P.Show; } set { P.Show = value; } }
 
         private static bool Ru { get { return BalancerSettings.TelemetryRussian; } }
         private static string L(string ru, string pl) { return Ru ? ru : pl; }
 
         private void OnGUI()
         {
-            Load();
             FlightProgramRunner run = FlightProgramRunner.Instance;
-            if (!show || run == null || !run.Active || FlightGlobals.ActiveVessel == null) return;
+            if (!P.Show || run == null || !run.Active || FlightGlobals.ActiveVessel == null) return;
             if (Hud.Hidden && !BalancerSettings.TelemetryOnF2) return;
             TelemetryWindow.EnsureSkin();
             if (!styled) MakeStyles();
-            win.x = Mathf.Clamp(win.x, -W + 80, Screen.width - 80);
-            win.y = Mathf.Clamp(win.y, 0, Screen.height - 40);
-            Rect r = GUI.Window(WindowId, win, DrawWindow, "", sWin);
-            if (r.x != win.x || r.y != win.y) { win = r; if (Event.current.type == EventType.MouseUp) Save(); }
+            P.Moved(GUI.Window(WindowId, P.Place(W, H), DrawWindow, "", sWin));
         }
 
         private void MakeStyles()
@@ -214,6 +178,6 @@ namespace RSSBalancer
             SovietSkin.Printed(new Rect(x + 22, y, 116, 18), label, sLamp);
         }
 
-        private static void Screw(float x, float y) { GUI.DrawTexture(new Rect(x, y, 12, 12), SovietSkin.Screw); }
+        private static void Screw(float x, float y) { Draw.Screw(x, y); }
     }
 }

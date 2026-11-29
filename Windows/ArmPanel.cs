@@ -22,12 +22,10 @@ namespace RSSBalancer
         private const int WindowId = 0x52535358;
         private const float W = 700f;
         private const float TvW = 288f, TvH = 200f;
-        private static bool show = true, loaded;
         private static int zoom = 0, speed = 1;
         private static readonly float[] Fovs = { 60f, 25f };
         private static readonly float[] Speeds = { 2f, 10f, 30f };
-        private static Rect win = new Rect(120, 80, W, 500);
-        private static string CfgFile { get { return Path.Combine(Path.Combine(Path.Combine(KSPUtil.ApplicationRootPath, "GameData"), "RSSBalancer"), Path.Combine("PluginData", "armpanel.cfg")); } }
+        private static readonly WindowPrefs P = new WindowPrefs("Pulpit manipulatora ПУМ", "armpanel.cfg", new Rect(120, 80, W, 574), true);
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         private class Joint
@@ -54,44 +52,25 @@ namespace RSSBalancer
 
         private GUIStyle sWin, sPlate, sPlateR, sCap, sDrum, sUnit, sLamp, sBtn, sBtnSm, sTv, sTvC, sTvR, sName;
         private bool styled;
-        private Texture2D px;
         private TvFeed tv;
         private bool tvOn = true;
         private double hitDist = double.NaN;
 
-        public static bool Show
-        {
-            get { Load(); return show; }
-            set { Load(); show = value; Save(); }
-        }
+        public static bool Show { get { Load(); return P.Show; } set { Load(); P.Show = value; } }
 
         private static void Load()
         {
-            if (loaded) return; loaded = true;
-            try
-            {
-                if (!File.Exists(CfgFile)) return;
-                ConfigNode n = ConfigNode.Load(CfgFile);
-                show = n.GetValue("show") != "False";
-                float fx, fy; int z;
-                if (float.TryParse(n.GetValue("x"), NumberStyles.Float, Inv, out fx) && float.TryParse(n.GetValue("y"), NumberStyles.Float, Inv, out fy)) { win.x = fx; win.y = fy; }
-                if (int.TryParse(n.GetValue("zoom"), out z)) zoom = Mathf.Clamp(z, 0, Fovs.Length - 1);
-                if (int.TryParse(n.GetValue("speed"), out z)) speed = Mathf.Clamp(z, 0, Speeds.Length - 1);
-            }
-            catch { }
+            if (!P.Load()) return;
+            int z;
+            if (int.TryParse(P.Get("zoom"), out z)) zoom = Mathf.Clamp(z, 0, Fovs.Length - 1);
+            if (int.TryParse(P.Get("speed"), out z)) speed = Mathf.Clamp(z, 0, Speeds.Length - 1);
+            Save(false);
         }
 
-        private static void Save()
+        private static void Save(bool write = true)
         {
-            try
-            {
-                ConfigNode n = new ConfigNode();
-                n.AddValue("show", show ? "True" : "False");
-                n.AddValue("x", win.x.ToString(Inv)); n.AddValue("y", win.y.ToString(Inv));
-                n.AddValue("zoom", zoom.ToString(Inv)); n.AddValue("speed", speed.ToString(Inv));
-                n.Save(CfgFile);
-            }
-            catch { }
+            P.Set("zoom", zoom.ToString(Inv)); P.Set("speed", speed.ToString(Inv));
+            if (write) P.Save();
         }
 
         private static bool Ru { get { return BalancerSettings.TelemetryRussian; } }
@@ -237,7 +216,7 @@ namespace RSSBalancer
             {
                 if (j.servo == null) continue;
                 // prędkość napędów ustawia pulpit tylko, gdy jest otwarty (KAL-1000 ma wtedy swoją)
-                if (show && Math.Abs(j.servo.traverseVelocity - rate) > 0.01f) j.servo.traverseVelocity = rate;
+                if (P.Show && Math.Abs(j.servo.traverseVelocity - rate) > 0.01f) j.servo.traverseVelocity = rate;
                 if (j.hold != 0)
                 {
                     Unlock(j);
@@ -262,7 +241,7 @@ namespace RSSBalancer
         private void LateUpdate()
         {
             Vessel v = FlightGlobals.ActiveVessel;
-            if (!show || v == null || joints.Count == 0 || grapple == null || grapple.nodeTransform == null) return;
+            if (!P.Show || v == null || joints.Count == 0 || grapple == null || grapple.nodeTransform == null) return;
             if (Hud.Hidden && !BalancerSettings.TelemetryOnF2) return;
             Transform nt = grapple.nodeTransform;
             Vector3 pos = camTf != null ? camTf.position : nt.position - nt.forward * 0.1f;
@@ -297,21 +276,16 @@ namespace RSSBalancer
         private void OnGUI()
         {
             Vessel v = FlightGlobals.ActiveVessel;
-            if (!show || v == null || joints.Count == 0) return;
+            if (!P.Show || v == null || joints.Count == 0) return;
             if (Hud.Hidden && !BalancerSettings.TelemetryOnF2) return;
             TelemetryWindow.EnsureSkin();
             if (!styled) MakeStyles();
-            win.width = W; win.height = WinH;
-            win.x = Mathf.Clamp(win.x, -W + 80, Screen.width - 80);
-            win.y = Mathf.Clamp(win.y, 0, Screen.height - 40);
-            Rect r = GUI.Window(WindowId, win, DrawWindow, "", sWin);
-            if (r.x != win.x || r.y != win.y) { win = r; if (Event.current.type == EventType.MouseUp) Save(); }
+            P.Moved(GUI.Window(WindowId, P.Place(W, WinH), DrawWindow, "", sWin));
         }
 
         private void MakeStyles()
         {
             styled = true;
-            px = new Texture2D(1, 1); px.SetPixel(0, 0, Color.white); px.Apply();
             sWin = new GUIStyle();
             sPlate = SovietSkin.Style(12, SovietSkin.Paint, TextAnchor.MiddleLeft);
             sPlateR = SovietSkin.Style(11, SovietSkin.Brass, TextAnchor.MiddleRight);
@@ -370,23 +344,17 @@ namespace RSSBalancer
 
             // ---- КАМЕРА СХВАТА
             Rect tvr = new Rect(34, 193, 282, 180);
-            if (tvOn && grapple != null && tv != null && tv.Ok)
-            {
-                Color oc = GUI.color; GUI.color = new Color(0.80f, 0.93f, 0.82f, 1f);
-                GUI.DrawTexture(tvr, tv.Texture, ScaleMode.StretchToFill, false);
-                GUI.color = oc;
-            }
-            else PanelArt.Fill(tvr, new Color(0.027f, 0.063f, 0.035f));
+            TvScreen.Image(tvr, tv, tvOn && grapple != null);
             GUI.BeginGroup(tvr);
             Rect lr = new Rect(0, 0, tvr.width, tvr.height);
-            DockingScreen.Reticle(px, lr, Fovs[zoom], GD, sTvC);
+            TvScreen.Reticle(lr, Fovs[zoom], GD, sTvC);
             PanelArt.Text(8, 12, "КАМЕРА СХВАТА", 10, G);
             PanelArt.Text(lr.width - 8, 12, "Д " + (double.IsNaN(hitDist) ? "—" : hitDist.ToString("0.00", Inv) + " М"), 11, G, 2);
             if (grapple == null) PanelArt.Text(lr.width / 2, lr.height / 2 + 26, "НЕТ СХВАТА", 11, GD, 1);
             else if (!tvOn || tv == null || !tv.Ok) PanelArt.Text(lr.width - 8, lr.height - 12, tv != null && tv.Error != null ? "ТВ: " + tv.Error : "ТВ ОТКЛ", 10, GD, 2);
             GUI.EndGroup();
             PanelArt.Sprite("glass_tv2", tvr);
-            int z2 = PanelArt.Knob(new Vector2(120, 428), 16, 2, zoom, px);
+            int z2 = PanelArt.Knob(new Vector2(120, 428), 16, 2, zoom);
             if (z2 != zoom) { zoom = z2; Save(); }
             tvOn = PanelArt.Lever(new Vector2(250, 428), tvOn);
 
@@ -408,7 +376,7 @@ namespace RSSBalancer
                 if (PanelArt.Lamp(new Vector2(gx + 308, y + 13), 16, "amber", locked, true))
                 { if (locked) Unlock(j); else { runPose = null; Lock(j); } }
             }
-            int ns = PanelArt.Knob(new Vector2(520, 432), 16, 3, speed, px);
+            int ns = PanelArt.Knob(new Vector2(520, 432), 16, 3, speed);
             if (ns != speed) { speed = ns; Save(); }
 
             // ---- wyświetlacz
@@ -476,10 +444,10 @@ namespace RSSBalancer
             float gh = GroupH;
             An28Skin.Panel(new Rect(10, GroupsY, 330, gh), L("КАМЕРА СХВАТА", "KAMERA CHWYTAKA"), true);
             Rect tvr = new Rect(31, GroupsY + 30, TvW, TvH);
-            DockingScreen.Tube(px, tvr, tv, tvOn && grapple != null);
+            TvScreen.Tube(tvr, tv, tvOn && grapple != null);
             GUI.BeginGroup(tvr);
             Rect lr = new Rect(0, 0, TvW, TvH);
-            DockingScreen.Reticle(px, lr, Fovs[zoom], GD, sTvC);
+            TvScreen.Reticle(lr, Fovs[zoom], GD, sTvC);
             sTv.normal.textColor = G; sTvR.normal.textColor = G;
             GUI.Label(new Rect(TvW - 160, 5, 152, 14), "Д " + (double.IsNaN(hitDist) ? "—" : hitDist.ToString("0.00", Inv) + " м"), sTvR);
             if (grapple == null) { sTvC.normal.textColor = GD; GUI.Label(new Rect(0, TvH / 2 + 20, TvW, 14), L("НЕТ СХВАТА", "BRAK CHWYTAKA"), sTvC); }
@@ -537,28 +505,5 @@ namespace RSSBalancer
             return grapple.part.Modules[k] as ModuleAnimateGeneric;
         }
 
-        private void DrumAngle(float x0, float y0, float a)
-        {
-            string d = Mathf.Clamp(a, -999f, 999f).ToString("+000.0;-000.0", Inv);
-            float cw = 15f, chh = 22f, total = d.Length * cw + 6;
-            GUI.DrawTexture(new Rect(x0 - 3, y0, total, chh + 6), SovietSkin.Slot);
-            for (int i = 0; i < d.Length; i++)
-            {
-                Rect c = new Rect(x0 + i * cw, y0 + 3, cw, chh);
-                if (d[i] == '.' || d[i] == '+' || d[i] == '-') { GUI.Label(c, d[i].ToString(), sUnit); continue; }
-                GUI.DrawTexture(c, SovietSkin.Drum);
-                GUI.Label(c, d[i].ToString(), sDrum);
-            }
-            GUI.Label(new Rect(x0 + total, y0 + 3, 12, chh), "°", sUnit);
-        }
-
-        private void Lamp(float lx, float ly, bool on, bool amber, string label)
-        {
-            Texture2D tex = !on ? SovietSkin.LampOff : amber ? SovietSkin.LampAmber : SovietSkin.LampGreen;
-            GUI.DrawTexture(new Rect(lx - 4, ly - 4, 26, 26), tex);
-            SovietSkin.Printed(new Rect(lx + 22, ly, 100, 18), label, sLamp);
-        }
-
-        private static void Screw(float sx, float sy) { GUI.DrawTexture(new Rect(sx, sy, 12, 12), SovietSkin.Screw); }
     }
 }

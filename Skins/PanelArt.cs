@@ -199,7 +199,7 @@ namespace RSSBalancer
         }
 
         /// <summary>Pokrętło An-28 (żebrowane) z białym wskaźnikiem; podziałka i opisy są w tle. Klik = następna pozycja.</summary>
-        public static int Knob(Vector2 c, float r, int n, int sel, Texture2D px)
+        public static int Knob(Vector2 c, float r, int n, int sel)
         {
             float span = n <= 2 ? 70f : 100f;
             float ang = -span / 2 + span * sel / Math.Max(1, n - 1);
@@ -208,7 +208,7 @@ namespace RSSBalancer
             GUIUtility.RotateAroundPivot(ang, c);
             SpriteAt("knob", c, k);
             Vector2 d = new Vector2(0, -1);
-            DockingScreen.Line(px, c + d * r * 0.15f, c + d * r * 0.85f, new Color(0.95f, 0.94f, 0.9f), 2.5f);
+            Draw.Line(c + d * r * 0.15f, c + d * r * 0.85f, new Color(0.95f, 0.94f, 0.9f), 2.5f);
             GUI.matrix = m;
             SpriteAt("knob_spec", c, k);
             // klik w opis pozycji albo w pokrętło

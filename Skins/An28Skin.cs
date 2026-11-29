@@ -418,7 +418,7 @@ namespace RSSBalancer
             {
                 float ang = (-span / 2 + span * i / Math.Max(1, n - 1)) * Mathf.Deg2Rad;     // 0 = do góry
                 Vector2 d = new Vector2(Mathf.Sin(ang), -Mathf.Cos(ang));
-                DockingScreen.Line(px, c + d * (radius + 3), c + d * (radius + 9), i == sel ? Ink : InkDim, 2f);
+                Draw.Line(c + d * (radius + 3), c + d * (radius + 9), i == sel ? Ink : InkDim, 2f);
                 Vector2 lp = c + d * (radius + 22);
                 Rect lr = new Rect(lp.x - 30, lp.y - 8, 60, 16);
                 s.normal.textColor = i == sel ? Ink : InkDim;
@@ -431,7 +431,7 @@ namespace RSSBalancer
             GUI.DrawTexture(kr, knob);
             float a = (-span / 2 + span * sel / Math.Max(1, n - 1)) * Mathf.Deg2Rad;
             Vector2 dd = new Vector2(Mathf.Sin(a), -Mathf.Cos(a));
-            DockingScreen.Line(px, c + dd * radius * 0.15f, c + dd * radius * 0.9f, C(0xf2f0e6), 2.5f);
+            Draw.Line(c + dd * radius * 0.15f, c + dd * radius * 0.9f, C(0xf2f0e6), 2.5f);
             if (GUI.Button(kr, GUIContent.none, click)) res = (sel + 1) % n;
             if (caption != null) Label(new Rect(c.x - 80, c.y + radius + 8, 160, 14), caption, 9);
             return res;
