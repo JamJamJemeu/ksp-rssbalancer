@@ -220,6 +220,7 @@ namespace RSSBalancer
         public void Stop()
         {
             if (Running != null) FlightLogger.Event("Program lotu: zatrzymany („" + Running.name + "”)");
+            RestoreAscentTarget("program zatrzymany");
             ReleaseAttitude();
             StopPattern();
             StopApproach();
@@ -284,6 +285,7 @@ namespace RSSBalancer
             if (!approachOn && vessel.mainBody.atmosphere && vessel.altitude < vessel.mainBody.atmosphereDepth) { double e1, v1, a1; StallLevel = StallCheck(out e1, out v1, out a1); }
             if (approachOn) Approach();
             if (aoPhase == AO.Ascent || aoPhase == AO.Finish) AutoOrbitTick();
+            if (aoHeldTarget != null && aoPhase != AO.Ascent && aoPhase != AO.Finish) RestoreAscentTarget(aoPhase == AO.Done ? "na orbicie" : "koniec wznoszenia");
             if (mph != MPh.None && mph != MPh.Done) Maneuver();
             SeparatePayloadTick();
             RendezvousTick();

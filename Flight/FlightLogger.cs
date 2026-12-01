@@ -280,6 +280,7 @@ namespace RSSBalancer
              .Append("pochylenie [°];kurs [°];kąt toru lotu [°];kąt natarcia [°];prędk. kątowa [°/s];")
              .Append("ciśn. dynamiczne [kPa];ciśn. statyczne [kPa];gęstość [kg/m³];temp. zewn. [K];Mach;")
              .Append("przepustnica [%];ster pochylenia;ster odchylenia;ster przechylenia;SAS;RCS;")
+             .Append("przechylenie [°];MJ steruje;MJ cel pochylenie [°];MJ cel kurs [°];MJ błąd orientacji [°];PVG status;PVG pochylenie [°];PVG kurs [°];cel KSP;")
              .Append("ciąg [kN];masa [t];TWR (lokalne);stage;Δv stock próżnia [m/s];Δv stock bieżący stage [m/s];czas bieżącego stage'u [s];");
             foreach (string r in resources) h.Append(r).Append(" [jedn.];");
             for (int i = 0; i < groups.Count; i++)
@@ -366,6 +367,14 @@ namespace RSSBalancer
                 Col(sb, N(c != null ? c.mainThrottle * 100.0 : 0, 0));
                 Col(sb, N(c != null ? c.pitch : 0, 2)); Col(sb, N(c != null ? c.yaw : 0, 2)); Col(sb, N(c != null ? c.roll : 0, 2));
                 Col(sb, sas ? "1" : "0"); Col(sb, rcs ? "1" : "0");
+                // 1.58: diagnostyka – dokąd celuje MechJeb (loty Sojuza T do MIR DOS skręcały po odrzucie bloków)
+                Vector3 topV = -(Vector3)v.transform.forward;
+                Vector3 hor = Vector3.ProjectOnPlane(up, fwd);
+                if (hor.sqrMagnitude < 1e-6f) hor = Vector3.ProjectOnPlane(north, fwd);
+                double roll = Vector3.SignedAngle(hor.normalized, Vector3.ProjectOnPlane(topV, fwd).normalized, fwd);
+                Col(sb, N(roll, 1));
+                MjDiag(sb, v, up, north, east);
+                Col(sb, v.targetObject != null ? v.targetObject.GetName().Replace(";", ",") : "");
                 Col(sb, N(thrust, 1)); Col(sb, N(mass, 3)); Col(sb, N(twr, 3)); Col(sb, v.currentStage.ToString(Inv));
                 Col(sb, hasVac ? N(vac, 0) : "");
                 Col(sb, st != null ? N(st.deltaVinVac, 0) : ""); Col(sb, st != null ? N(st.stageBurnTime, 1) : "");
@@ -464,6 +473,87 @@ namespace RSSBalancer
         }
 
         private static void Col(StringBuilder sb, string s) { sb.Append(s).Append(';'); }
+
+        // ------------------------------------------------------------------ MechJeb (refleksja, tylko odczyt)
+        private const System.Reflection.BindingFlags MjFlags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        private static readonly Dictionary<string, System.Reflection.MemberInfo> mjMembers = new Dictionary<string, System.Reflection.MemberInfo>();
+
+        private static object MjGet(object o, string name)
+        {
+            if (o == null) return null;
+            string key = o.GetType().FullName + "|" + name;
+            System.Reflection.MemberInfo mi;
+            if (!mjMembers.TryGetValue(key, out mi))
+            {
+                mi = null;
+                for (Type t = o.GetType(); t != null && mi == null; t = t.BaseType)
+                {
+                    mi = t.GetField(name, MjFlags | System.Reflection.BindingFlags.DeclaredOnly);
+                    if (mi == null) mi = t.GetProperty(name, MjFlags | System.Reflection.BindingFlags.DeclaredOnly);
+                }
+                mjMembers[key] = mi;
+            }
+            try
+            {
+                if (mi is System.Reflection.FieldInfo f) return f.GetValue(o);
+                if (mi is System.Reflection.PropertyInfo pi) return pi.GetValue(o, null);
+            }
+            catch { }
+            return null;
+        }
+
+        private static object MjMaster(Vessel v)
+        {
+            foreach (Part p in v.parts)
+                foreach (PartModule pm in p.Modules)
+                    if (pm != null && pm.GetType().Name == "MechJebCore")
+                        return MjGet(pm, "MasterMechJeb") ?? pm;
+            return null;
+        }
+
+        private static string Deg(object o, int dec)
+        {
+            if (o is double d) return double.IsNaN(d) ? "" : N(d, dec);
+            if (o is float fl) return float.IsNaN(fl) ? "" : N(fl, dec);
+            return "";
+        }
+
+        /// <summary>MJ steruje; MJ cel pochylenie; MJ cel kurs; MJ błąd orientacji; PVG status; PVG pochylenie; PVG kurs (7 kolumn, bez celu KSP).</summary>
+        private static void MjDiag(StringBuilder sb, Vessel v, Vector3 up, Vector3 north, Vector3 east)
+        {
+            string on = "", tp = "", th = "", err = "", st = "", pp = "", ph = "";
+            try
+            {
+                object core = MjMaster(v);
+                object att = MjGet(core, "Attitude");
+                object gd = MjGet(core, "Guidance");
+                if (att != null)
+                {
+                    object en = MjGet(att, "Enabled");
+                    on = en is bool b ? (b ? "1" : "0") : "";
+                    err = Deg(MjGet(att, "attitudeError"), 2);
+                    System.Reflection.MethodInfo m = att.GetType().GetMethod("targetAttitude", MjFlags, null, Type.EmptyTypes, null);
+                    object r = m != null && en is bool b2 && b2 ? m.Invoke(att, null) : null;
+                    if (r is Vector3d d && d.sqrMagnitude > 1e-9)
+                    {
+                        Vector3 dir = ((Vector3)d).normalized;
+                        tp = N(90.0 - Vector3.Angle(dir, up), 2);
+                        double hd = Math.Atan2(Vector3.Dot(dir, east), Vector3.Dot(dir, north)) * 180.0 / Math.PI;
+                        if (hd < 0) hd += 360.0;
+                        th = N(hd, 2);
+                    }
+                }
+                if (gd != null)
+                {
+                    object s = MjGet(gd, "Status");
+                    st = s != null ? s.ToString() : "";
+                    pp = Deg(MjGet(gd, "Pitch"), 2);
+                    ph = Deg(MjGet(gd, "Heading"), 2);
+                }
+            }
+            catch { }
+            Col(sb, on); Col(sb, tp); Col(sb, th); Col(sb, err); Col(sb, st); Col(sb, pp); Col(sb, ph);
+        }
 
         private static string N(double v, int dec)
         {

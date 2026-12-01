@@ -36,6 +36,18 @@ namespace RSSBalancer
             return false;
         }
         private AO aoPhase = AO.None;
+        private ITargetable aoHeldTarget;
+
+        /// <summary>Po wznoszeniu (orbita, porażka albo koniec programu) przywraca cel odznaczony na czas wznoszenia.</summary>
+        private void RestoreAscentTarget(string why)
+        {
+            if (aoHeldTarget == null || vessel == null) return;
+            ITargetable t = aoHeldTarget; aoHeldTarget = null;
+            Vessel tv = t as Vessel ?? t.GetVessel();
+            if (tv != null && tv.state == Vessel.State.DEAD) return;
+            if (vessel.targetObject == null) FlightGlobals.fetch.SetVesselTarget(t, true);
+            FlightLogger.Event("Start na orbitę: cel „" + t.GetName() + "” zaznaczony z powrotem (" + why + ")");
+        }
         private double aoAlt, aoAp, aoInc, aoStartUT, nextAoLog;
         private int aoLastStage;
         private List<FlightPrograms.StageEv> aoStageAt = new List<FlightPrograms.StageEv>();
@@ -138,6 +150,14 @@ namespace RSSBalancer
             }
             string mj = MechJebAscent(true);
             aoPhase = AO.Ascent; aoStartUT = Planetarium.GetUniversalTime(); nextAoLog = 0;
+            // 1.58: loty Sojuza T do MIR DOS (1.12.2026) – z celem wybranym w KSP MechJeb po odrzucie bloków skręcał
+            // (ster odchylenia −1, kurs 62° → 282°), bez celu ta sama rakieta leciała prosto. Na czas wznoszenia cel odznaczamy.
+            if (Tun.D("ao.clearTarget") > 0 && vessel.targetObject != null)
+            {
+                aoHeldTarget = vessel.targetObject;
+                FlightGlobals.fetch.SetVesselTarget(null, true);
+                FlightLogger.Event("Start na orbitę: cel „" + aoHeldTarget.GetName() + "” odznaczony na czas wznoszenia (ao.clearTarget)");
+            }
             vessel.ActionGroups.SetGroup(KSPActionGroup.SAS, false);
             AutoOrbitInfo = "wznoszenie (MechJeb PVG) na " + OrbitLabel(peKm, apKm) + " / " + inc.ToString("F1", Inv) + "°";
             FlightLogger.Event("Start na orbitę: MechJeb PVG ustawiony (początek zakrętu " + pitchStart.ToString("F0", Inv) + " m/s" + (bad > 0 ? ", " + bad + " ustawień nie przyjęto" : "") + "), " + mj);

@@ -65,6 +65,7 @@ namespace RSSBalancer
             A("Start na orbitę", "ao.pitchRate", "0.75", "°/s", "MechJeb PitchRate");
             A("Start na orbitę", "ao.maxAccel", "39.2", "m/s²", "MechJeb – ograniczenie przyspieszenia (39,2 = 4 g)");
             A("Start na orbitę", "ao.minTwr", "1.15", "", "ostrzeżenie: za mały TWR na starcie");
+            A("Start na orbitę", "ao.clearTarget", "1", "", "1 = na czas wznoszenia odznacz cel w KSP (MechJeb PVG), po wejściu na orbitę zaznacz z powrotem");
 
             // --- spotkanie i dokowanie ---
             A("Spotkanie", "rdv.planeMinDeg", "0.1", "°", "mniejszej różnicy płaszczyzn nie korygujemy osobnym impulsem (wyrówna MechJeb przy zbliżaniu)");
