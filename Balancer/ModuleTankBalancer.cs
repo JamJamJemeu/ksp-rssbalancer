@@ -128,10 +128,19 @@ namespace RSSBalancer
         private bool CheckBase(PartResource r)
         {
             double cur = r.maxAmount;
+            double refCap = ReferenceCapacity(r.resourceName);
             double b;
             if (!bases.TryGetValue(r.resourceName, out b))
             {
-                b = cur / Mathf.Max(0.0001f, appliedFuelMultiplier);
+                b = PickBase(cur, refCap, true);
+                bases[r.resourceName] = b;
+                SaveBases();
+            }
+            else if (!Plausible(b, refCap))
+            {
+                // Zapisany oryginał nie pasuje do części (np. rozmnożony przez wielokrotne przeliczanie) – wracamy do pojemności części.
+                Debug.Log("[RSSBalancer] " + part.partInfo?.name + ": oryginał " + r.resourceName + " " + b.ToString("G6") + " nie pasuje do części (" + refCap.ToString("G6") + ") – naprawiony");
+                b = refCap;
                 bases[r.resourceName] = b;
                 SaveBases();
             }
@@ -141,10 +150,60 @@ namespace RSSBalancer
 
             if (!Same(cur, b * appliedFuelMultiplier))
             {
-                bases[r.resourceName] = cur;   // nowy typ zbiornika – jego pojemność jest nowym oryginałem
+                // Pojemność zmieniona z zewnątrz: nowy typ zbiornika (B9) albo przeskalowanie (TweakScale).
+                // Nowy oryginał: obecna wartość albo obecna ÷ zastosowany mnożnik – ta, która pasuje do części.
+                bases[r.resourceName] = PickBase(cur, refCap, false);
                 SaveBases();
             }
             return false;
+        }
+
+        /// <summary>
+        /// Oryginał z obecnej pojemności. Bez danych części – jak dawniej (pierwsze użycie: ÷ zastosowany mnożnik).
+        /// Z danymi części: z dwóch możliwości (obecna, obecna ÷ mnożnik) ta bliższa pojemności części, a gdy obie są
+        /// nierealne – sama pojemność części. Dzięki temu oryginał nigdy nie „rośnie” przy kolejnych przeliczeniach.
+        /// </summary>
+        private double PickBase(double cur, double refCap, bool firstUse)
+        {
+            double div = cur / Mathf.Max(0.0001f, appliedFuelMultiplier);
+            if (refCap <= 0) return firstUse ? div : cur;
+            double best = System.Math.Abs(System.Math.Log(System.Math.Max(1e-9, cur) / refCap)) <=
+                          System.Math.Abs(System.Math.Log(System.Math.Max(1e-9, div) / refCap)) ? cur : div;
+            return Plausible(best, refCap) ? best : refCap;
+        }
+
+        /// <summary>Oryginał w granicach ×/÷ 20 od pojemności części (B9 i TweakScale mieszczą się w tym z zapasem).</summary>
+        public static bool Plausible(double b, double refCap)
+        {
+            return refCap <= 0 || (b > refCap / 20.0 && b < refCap * 20.0);
+        }
+
+        /// <summary>
+        /// Pojemność zasobu w prefabie części × skala TweakScale³ (pojemność rośnie z objętością). −1 gdy prefab nie ma
+        /// tego zasobu (np. dodaje go B9PartSwitch) – wtedy nic nie sprawdzamy.
+        /// </summary>
+        private double ReferenceCapacity(string res)
+        {
+            try
+            {
+                Part pf = part.partInfo != null ? part.partInfo.partPrefab : null;
+                if (pf == null || pf.Resources == null) return -1;
+                PartResource pr = pf.Resources[res];
+                if (pr == null || pr.maxAmount <= 0) return -1;
+                double k = 1.0;
+                PartModule ts = part.Modules.Contains("TweakScale") ? part.Modules["TweakScale"] : null;
+                if (ts != null)
+                {
+                    BaseField fc = ts.Fields["currentScale"], fd = ts.Fields["defaultScale"];
+                    if (fc != null && fd != null)
+                    {
+                        double c = System.Convert.ToDouble(fc.GetValue(ts)), d = System.Convert.ToDouble(fd.GetValue(ts));
+                        if (c > 0 && d > 0) k = System.Math.Pow(c / d, 3);
+                    }
+                }
+                return pr.maxAmount * k;
+            }
+            catch { return -1; }
         }
 
         private bool FuelMatches()

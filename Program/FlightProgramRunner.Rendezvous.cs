@@ -286,10 +286,22 @@ namespace RSSBalancer
             double ret = Tun.D("rdv.returnDv") > 0 ? Tun.D("rdv.returnDv") : Math.Sqrt(mu / rT) - Math.Sqrt(mu * 2 * rP / (rT * (rT + rP)));
             double total; StockDeltaV.TotalVac(out total);
             double rocket = total, ship;
-            if (ls > 0) { StockDeltaV.TotalVacFrom(ls, out rocket); ship = Math.Max(0, total - rocket); }
+            string shipSrc = "";
+            if (ls > 0)
+            {
+                // Rakieta i statek z tej samej listy stage'ów (TotalDeltaVVac na wyrzutni skacze – dawało statek 0 m/s).
+                StockDeltaV.TotalVacFrom(ls, out rocket);
+                ship = StockDeltaV.VacBelow(ls);
+                if (ship < 1.0)
+                {
+                    // Stock nie policzył statku – własny szacunek z mas, paliwa i ISP (jak w nagłówku dziennika lotu).
+                    string info; ship = StockDeltaV.ShipEstimate(vessel, ls, out info);
+                    shipSrc = " (szacunek RSSBalancera: " + info + ")";
+                }
+            }
             else ship = 0;
             double shipAvail = ls > 0 ? ship - Math.Max(0, asc - rocket) : total - asc;
-            text = "Bilans Δv (próżnia, szacunek): rakieta " + (ls > 0 ? rocket.ToString("F0", Inv) + " m/s (stage'e ≥ " + ls + "), statek " + ship.ToString("F0", Inv) + " m/s" : total.ToString("F0", Inv) + " m/s (bez podziału na rakietę i statek – ustaw „ostatni stage rakiety” w zakładce Program)") +
+            text = "Bilans Δv (próżnia, szacunek): rakieta " + (ls > 0 ? rocket.ToString("F0", Inv) + " m/s (stage'e ≥ " + ls + "), statek " + ship.ToString("F0", Inv) + " m/s" + shipSrc : total.ToString("F0", Inv) + " m/s (bez podziału na rakietę i statek – ustaw „ostatni stage rakiety” w zakładce Program)") +
                    ".\nPotrzeba: wynoszenie ≈" + asc.ToString("F0", Inv) + ", spotkanie ≈" + rdvNeed.ToString("F0", Inv) + " (manewry " + manDv.ToString("F0", Inv) + " + zapas " + Tun.D("rdv.dvMargin").ToString("F0", Inv) +
                    "), powrót ≈" + ret.ToString("F0", Inv) + " m/s. " + (ls > 0 && rocket < asc ? "Rakieta nie wejdzie sama na orbitę – brakujące ≈" + (asc - rocket).ToString("F0", Inv) + " m/s doda statek. " : "") +
                    "Statkowi zostaje na spotkanie i powrót ≈" + shipAvail.ToString("F0", Inv) + " m/s.";
