@@ -6,6 +6,15 @@ using UnityEngine;
 
 namespace RSSBalancer
 {
+    /// <summary>Okno startowe pod cel: chwila startu, profil, punkt wstawienia (dla programu i mapy ЦУП).</summary>
+    public class WindowPlan
+    {
+        public Vessel target;
+        public double L, phaseDeg, dv, tDock, padLat, padLon, insLat, insLon, ascT, insPe, insAp, computed;
+        public int b3;
+        public bool oneDay;
+    }
+
     /// <summary>Automat spotkania na orbicie (fazy RDV, impulsy, okno startowe) – obliczenia w <see cref="RdvPlanner"/>.</summary>
     public partial class FlightProgramRunner
     {
@@ -47,6 +56,10 @@ namespace RSSBalancer
         double rdvEngineAt = double.NaN;
         ModuleDockingNode rdvMyPort, rdvTgtPort;
         public string RendezvousInfo = "";
+        /// <summary>Okno startowe policzone przez program (dla mapy ЦУП); null = brak.</summary>
+        public WindowPlan RdvPlan;
+        bool rdvWindowOnly;              // program „tylko warp do okna” – po dojściu do okna kończy się, nic nie odpala
+        public bool WindowOnly { get { return Active && rdvWindowOnly; } }
         public bool RendezvousBurning { get { return IsBurnRdv(rdv); } }
         public int RendezvousState { get { return rdv == RDV.Done ? 1 : rdv == RDV.Failed ? -1 : 0; } }
 
@@ -243,6 +256,7 @@ namespace RSSBalancer
             rdvB3Orbit = b3;
             double now = Planetarium.GetUniversalTime();
             CelestialBody b = vessel.mainBody;
+            RdvPlan = MakePlan(tgt, L, b3, th, dv, td);
             string budget = ""; int verdict = 0;
             if (Tun.D("rdv.check") > 0) verdict = RdvBudget(tgt, dv, out budget);
             string msg = "Cel: „" + tgt.vesselName + "” " + (tgt.orbit.PeA / 1000).ToString("F0", Inv) + " × " + (tgt.orbit.ApA / 1000).ToString("F0", Inv) + " km, " + tgt.orbit.inclination.ToString("F1", Inv) + "°.\n\n" +
@@ -250,12 +264,23 @@ namespace RSSBalancer
                          "Profil " + (b3 == RdvB3Orbit1 ? "jednodobowy (jak 7K-T): manewry na 4. i 5. okrążeniu, zbliżenie na 17." : "dwudobowy: manewry na 4. i 5. okrążeniu, zbliżenie na 33.") + "\n" +
                          "Cel w chwili wstawienia " + (th * 180 / Math.PI).ToString("F0", Inv) + "° przed nami, manewry ok. " + dv.ToString("F0", Inv) + " m/s, dokowanie ok. " + (td / 3600).ToString("F1", Inv) + " h po starcie.\n\n" +
                          "Orbita wstawienia " + rdvInsPeKm.ToString("F0", Inv) + " × " + rdvInsApKm.ToString("F0", Inv) + " km.\n" + budget +
-                         (verdict == 2 ? "\n\nDOLOT NIEMOŻLIWY – rakieta jest za słaba na ten cel." : verdict == 1 ? "\n\nUWAGA: statkowi zabraknie paliwa na powrót. Lecieć mimo to?" : "\n\nPrzyspieszyć czas do okna startowego?");
+                         (rdvWindowOnly ? "\n\nTYLKO WARP: zatrzymam czas " + WindowLeadMin().ToString("F0", Inv) + " min przed oknem i zakończę program – nic nie odpalę." +
+                                          (verdict == 2 ? "\n(Bilans: dolot niemożliwy – sprawdź rakietę przed startem.)" : verdict == 1 ? "\n(Bilans: statkowi zabraknie na powrót.)" : "")
+                         : verdict == 2 ? "\n\nDOLOT NIEMOŻLIWY – rakieta jest za słaba na ten cel." : verdict == 1 ? "\n\nUWAGA: statkowi zabraknie paliwa na powrót. Lecieć mimo to?" : "\n\nPrzyspieszyć czas do okna startowego?");
+            if (rdvWindowOnly) verdict = 0;
             FlightLogger.Event("Spotkanie: okno za " + KSPUtil.PrintTimeCompact(L - now, false) + ", profil B3 na " + b3 + ". okr., faza " + (th * 180 / Math.PI).ToString("F1", Inv) + "°, Δv ≈ " + dv.ToString("F0", Inv) + " m/s");
             launchHoldUT = double.PositiveInfinity;
             double Lc = L;
             Callback go = () =>
             {
+                if (rdvWindowOnly)
+                {
+                    double stopAt = Math.Max(Planetarium.GetUniversalTime() + 1, Lc - WindowLeadMin() * 60);
+                    launchHoldUT = stopAt;
+                    FlightLogger.Event("Tylko warp: przyspieszam do " + KSPUtil.PrintTimeCompact(Lc - stopAt, false) + " przed oknem");
+                    if (stopAt - Planetarium.GetUniversalTime() > 60) ProgWarpTo(stopAt);
+                    return;
+                }
                 launchHoldUT = Lc;
                 FlightLogger.Event("Spotkanie: okno wybrane – czekam do startu" + (verdict == 1 ? " (ostrzeżenie o braku paliwa na powrót pominięte)" : ""));
                 if (Lc - Planetarium.GetUniversalTime() > 60) ProgWarpTo(Lc - 15);
@@ -263,10 +288,54 @@ namespace RSSBalancer
             Callback cancel = () => { launchHoldUT = double.NaN; Stop(); };
             DialogGUIBase[] btns = verdict == 2 ? new DialogGUIBase[] { new DialogGUIButton("OK – nie lecimy", cancel) }
                 : verdict == 1 ? new DialogGUIBase[] { new DialogGUIButton("Leć mimo to (bez paliwa na powrót)", go), new DialogGUIButton("Anuluj", cancel) }
-                : new DialogGUIBase[] { new DialogGUIButton("Tak – przyspiesz do okna", go), new DialogGUIButton("Anuluj", cancel) };
+                : new DialogGUIBase[] { new DialogGUIButton(rdvWindowOnly ? "Tak – tylko przyspiesz" : "Tak – przyspiesz do okna", go), new DialogGUIButton("Anuluj", cancel) };
             if (verdict == 2) FlightLogger.Event("Spotkanie: dolot niemożliwy – start odwołany");
             PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new MultiOptionDialog("RSSBalancerRdvWindow", msg, "Spotkanie na orbicie", HighLogic.UISkin, btns), false, HighLogic.UISkin);
+        }
+
+        public static double WindowLeadMin() { return Math.Max(0, Tun.D("rdv.windowLeadMin")); }
+
+        WindowPlan MakePlan(Vessel tgt, double L, int b3, double th, double dv, double td)
+        {
+            return new WindowPlan
+            {
+                target = tgt, L = L, b3 = b3, oneDay = b3 == RdvB3Orbit1, phaseDeg = th * 180 / Math.PI, dv = dv, tDock = td,
+                padLat = vessel.latitude, padLon = vessel.longitude, insLat = vessel.latitude + RdvInsDLat, insLon = vessel.longitude + RdvInsDLon,
+                ascT = RdvAscT, insPe = rdvInsPeKm, insAp = rdvInsApKm, computed = Planetarium.GetUniversalTime()
+            };
+        }
+
+        /// <summary>Cele osiągalne z obecnego miejsca (jak lista „Do kogo lecimy?”) – dla mapy ЦУП.</summary>
+        public List<Vessel> WindowCandidates()
+        {
+            Vessel keep = vessel;
+            if (!Active) vessel = FlightGlobals.ActiveVessel;
+            try { return vessel != null ? RendezvousCandidates("") : new List<Vessel>(); }
+            finally { if (!Active) vessel = keep; }
+        }
+
+        /// <summary>
+        /// Okno startowe pod cel bez uruchamiania programu – ten sam rachunek co „Spotkanie na orbicie” (orbita wstawienia
+        /// pod cel jak „autoOrbit = target”). Gdy program już policzył okno dla tego celu – zwraca jego plan.
+        /// </summary>
+        public bool PreviewWindow(Vessel tgt, out WindowPlan plan)
+        {
+            plan = null;
+            if (tgt == null) return false;
+            if (Active && RdvPlan != null && RdvPlan.target == tgt) { plan = RdvPlan; return true; }
+            Vessel keepV = vessel; double keepPe = rdvInsPeKm, keepAp = rdvInsApKm;
+            try
+            {
+                if (!Active) { vessel = FlightGlobals.ActiveVessel; LoadRendezvousSettings(null); }
+                if (vessel == null || tgt.mainBody != vessel.mainBody) return false;
+                TargetInsertion(tgt, vessel.mainBody, out rdvInsPeKm, out rdvInsApKm);
+                double L, th, dv, td; int b3;
+                if (!FindRendezvousWindow(tgt, RdvWindowDays, out L, out b3, out th, out dv, out td)) return false;
+                plan = MakePlan(tgt, L, b3, th, dv, td);
+                return true;
+            }
+            finally { vessel = keepV; rdvInsPeKm = keepPe; rdvInsApKm = keepAp; }
         }
 
         /// <summary>

@@ -77,6 +77,7 @@ namespace RSSBalancer
             A("Spotkanie", "rdv.arriveBehindKm", "10", "km", "przybycie tyle za celem – dalej MechJeb");
             A("Spotkanie", "rdv.phasingMinKm", "195", "km", "orbita fazująca nie niżej");
             A("Spotkanie", "rdv.windowDays", "30", "doby", "jak daleko szukać okna startowego");
+            A("Spotkanie", "rdv.windowLeadMin", "20", "min", "tylko warp do okna (program i mapa ЦУП): zatrzymaj czas tyle przed startem; ≥ 10 min, żeby program spotkania znalazł potem to samo okno");
             A("Spotkanie", "rdv.check", "1", "", "1 = przed oknem startowym bilans Δv: czy rakieta doleci do celu i czy statkowi starczy na powrót");
             A("Spotkanie", "rdv.ascentNeedK", "0.87", "", "szacunek Δv na wynoszenie × tyle (szacunek jest ostrożny: Sojuz 25.11 zużył 8310 z szacowanych 9535 m/s)");
             A("Spotkanie", "rdv.planeMaxDv", "150", "m/s", "korekta płaszczyzny droższa niż tyle – program staje (zamiast spalić paliwo); 0 = bez limitu");

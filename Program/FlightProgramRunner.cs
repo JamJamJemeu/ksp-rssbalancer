@@ -211,6 +211,13 @@ namespace RSSBalancer
             if (tunInfo.Length > 0) FlightLogger.Event(tunInfo);
             LoadRendezvousSettings(p.node);
             rdv = RDV.None; rdvTarget = null; rdvB3Orbit = RdvB3Orbit1; rdvEngineAt = double.NaN; blk = null; blkB1UT = double.NaN; blkDocking = false; blkStopPending = false; rdvB3Plan = double.NaN; RendezvousInfo = ""; sepPayloadUT = double.NaN;
+            RdvPlan = null;
+            rdvWindowOnly = p.node != null && (p.node.GetValue("windowOnly") ?? "").Split(new[] { "//" }, StringSplitOptions.None)[0].Trim() == "1";
+            if (rdvWindowOnly && vessel.situation != Vessel.Situations.PRELAUNCH && vessel.situation != Vessel.Situations.LANDED)
+            { LastMessage = "Tylko warp do okna działa na wyrzutni."; FlightLogger.Event("Tylko warp: statek nie stoi na wyrzutni"); Running = null; Current = -1; return; }
+            if (rdvWindowOnly && vessel.situation == Vessel.Situations.LANDED && p.node.HasValue("rendezvousTarget"))
+                AskRendezvousWindow(p.node.GetValue("rendezvousTarget"));
+            else
             if (vessel.situation == Vessel.Situations.PRELAUNCH && p.node != null && p.node.HasValue("launchWindow"))
                 AskLaunchWindow(p, p.node.GetValue("launchWindow"));
             else if (vessel.situation == Vessel.Situations.PRELAUNCH && p.node != null && p.node.HasValue("rendezvousTarget"))
@@ -310,9 +317,21 @@ namespace RSSBalancer
                     if (sec != holdShownSec || !ReferenceEquals(LastMessage, holdMsg))
                     {
                         holdShownSec = sec;
-                        holdMsg = sec < 0 ? "Okno startowe: czekam na odpowiedź." : "Okno startowe: start za " + KSPUtil.PrintTimeCompact(launchHoldUT - nowL, false) + ".";
+                        holdMsg = sec < 0 ? "Okno startowe: czekam na odpowiedź." :
+                                  rdvWindowOnly ? "Tylko warp: zatrzymanie za " + KSPUtil.PrintTimeCompact(launchHoldUT - nowL, false) + (RdvPlan != null ? ", okno za " + KSPUtil.PrintTimeCompact(RdvPlan.L - nowL, false) : "") + "." :
+                                  "Okno startowe: start za " + KSPUtil.PrintTimeCompact(launchHoldUT - nowL, false) + ".";
                     }
                     LastMessage = holdMsg;
+                    return;
+                }
+                if (rdvWindowOnly)
+                {
+                    if (TimeWarp.CurrentRateIndex > 0) TimeWarp.SetRate(0, true);
+                    string left = RdvPlan != null ? KSPUtil.PrintTimeCompact(Math.Max(0, RdvPlan.L - nowL), false) : "?";
+                    FlightLogger.Event("Tylko warp: jesteśmy przed oknem – start za " + left + "; program zakończony");
+                    launchHoldUT = double.NaN;
+                    Stop();
+                    LastMessage = "Okno startowe za " + left + ". Teraz włącz program lotu (np. „Spotkanie na orbicie”) – znajdzie to samo okno.";
                     return;
                 }
                 FlightLogger.Event("Okno startowe – start");

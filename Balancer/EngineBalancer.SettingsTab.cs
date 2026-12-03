@@ -34,6 +34,8 @@ namespace RSSBalancer
             if (cdw != CountdownWindow.Show) CountdownWindow.Show = cdw;
             bool dks = Check(DockingScreen.Show, "Pulpit zbliżenia «КУРС» – kamera portu z celownikiem ВСК, Д / Д', kąty (sam się pokazuje przy celu < 20 km)");
             if (dks != DockingScreen.Show) DockingScreen.Show = dks;
+            bool tmp = Check(TrackMap.Show, "Mapa ЦУП – trasa celu, okno startowe, łuk wynoszenia, НИП-y, dzień/noc; przycisk „УСКОР. К ОКНУ” = sam warp do okna");
+            if (tmp != TrackMap.Show) TrackMap.Show = tmp;
             bool pum = Check(ArmPanel.Show, "Pulpit manipulatora ПУМ – przeguby, położenia, chwytak i jego kamera (gdy statek ma ramię)");
             if (pum != ArmPanel.Show) ArmPanel.Show = pum;
             bool crt = Check(BuranCrt.Show, "Wyświetlacz Burana (CRT) – ekrany wejścia, podejścia i lądowania jak w kabinie");
