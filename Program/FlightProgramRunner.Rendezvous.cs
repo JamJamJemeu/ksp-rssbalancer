@@ -445,7 +445,9 @@ namespace RSSBalancer
             // i klawisze warpu „nie działały” (lot 27.11 16:01). Teraz program sam podnosi warp stopień po stopniu
             // (burn.autoWarp), a gdy gracz zmieni tempo przyciskiem – oddaje mu sterowanie i tylko zwalnia przed impulsem.
             // Przed każdym impulsem warp zatrzymany burn.warpStopLead s wcześniej (domyślnie 30 s).
-            double stopAt = start - Tun.D("burn.warpStopLead");
+            double lead = Tun.D("burn.warpStopLead");
+            if (rcsHeldOff) { double tt = WheelTurnSec(); if (!double.IsInfinity(tt)) lead = Math.Max(lead, tt + 15); }   // 1.60.1: obrót samymi kołami trwa dłużej
+            double stopAt = start - lead;
             if (now < stopAt) RdvWarpTick(stopAt);
             else if (TimeWarp.CurrentRateIndex > 0)
             {

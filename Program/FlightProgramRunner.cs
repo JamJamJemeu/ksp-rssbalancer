@@ -236,6 +236,7 @@ namespace RSSBalancer
             if (mph != MPh.None && mph != MPh.Done) FlightInputHandler.state.mainThrottle = 0f;
             mph = MPh.None; mUrgent = false; aoFinishAfterSep = false;
             StopRendezvous();
+            RcsCoastGuard(false);    // 1.60.1: RCS wyłączony na czas czekania wraca po zatrzymaniu programu
             StopBlocks();
             EndSeparation();
             Running = null;

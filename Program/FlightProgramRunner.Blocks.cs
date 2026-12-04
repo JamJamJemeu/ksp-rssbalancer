@@ -238,9 +238,56 @@ namespace RSSBalancer
             return double.TryParse(to.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out x) ? R + x * 1000 : double.NaN;
         }
 
+        // 1.60.1: RCS wyłączony w czasie czekania na impuls, gdy koła reakcyjne same obrócą statek. Proton z Kvantem-2
+        // (4.12.2026): przy każdym obrocie z włączonym RCS niesymetryczne silniczki pchały statek – 5 obrotów obniżyło orbitę
+        // z 284×280 do 281×278 km, zbliżenie trafiło ok. 200 km od stacji. RCS wraca przy impulsie, zbliżaniu i dokowaniu.
+        bool rcsHeldOff;
+        double rcsTurnSec = double.NaN, rcsTurnAt;
+
+        /// <summary>Czas obrotu o 180° samymi kołami reakcyjnymi (przyspieszanie i hamowanie z pełnym momentem) [s].</summary>
+        double WheelTurnSec()
+        {
+            double now = Time.realtimeSinceStartup;
+            if (!double.IsNaN(rcsTurnSec) && now < rcsTurnAt) return rcsTurnSec;
+            rcsTurnAt = now + 5;
+            double tp = 0, ty = 0;
+            foreach (Part p in vessel.parts)
+                foreach (PartModule pm in p.Modules)
+                {
+                    ModuleReactionWheel w = pm as ModuleReactionWheel;
+                    if (w == null || !w.isEnabled || w.wheelState != ModuleReactionWheel.WheelState.Active) continue;
+                    tp += w.PitchTorque * w.authorityLimiter / 100.0; ty += w.YawTorque * w.authorityLimiter / 100.0;
+                }
+            Vector3 moi = vessel.MOI;
+            double ip = Math.Max(moi.x, 1e-3), iy = Math.Max(moi.z, 1e-3);
+            double a = Math.Min(tp / ip, ty / iy);           // kN·m / t·m² = rad/s²
+            rcsTurnSec = a > 1e-6 ? 2 * Math.Sqrt(Math.PI / a) : double.PositiveInfinity;
+            return rcsTurnSec;
+        }
+
+        void RcsCoastGuard(bool coasting)
+        {
+            if (vessel == null) return;
+            bool rcsOn = vessel.ActionGroups[KSPActionGroup.RCS];
+            if (coasting && !rcsHeldOff && rcsOn && Tun.D("rdv.rcsCoastOff") > 0)
+            {
+                double t = WheelTurnSec(), lim = Tun.D("rdv.rcsCoastMaxTurnSec");
+                if (t <= lim)
+                {
+                    vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, false); rcsHeldOff = true;
+                    RdvLog("RCS wyłączony na czas czekania – koła reakcyjne obrócą statek o 180° w " + t.ToString("F0", Inv) + " s (obroty z RCS zmieniały orbitę); wróci przy impulsie i zbliżaniu");
+                }
+            }
+            else if (!coasting && rcsHeldOff)
+            {
+                vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true); rcsHeldOff = false;
+            }
+        }
+
         void BlocksTick()
         {
             if (blkStopPending) { blkStopPending = false; Stop(); return; }
+            RcsCoastGuard(BlkBusy && vessel != null && blk.st == 0 && (blk.kind == "apsis" || blk.kind == "transfer" || blk.kind == "match" || blk.kind == "plane" || blk.kind == "plan"));
             if (!BlkBusy || vessel == null) return;
             if (blk.st == 0 && blk.kind != "open" && blk.kind != "approach" && SeparationGuard()) return;     // przy otwieraniu cel jest tuż obok – to nie odrzucony stopień
             if (!rdvEngine && !double.IsNaN(rdvEngineAt) && Planetarium.GetUniversalTime() >= rdvEngineAt) { RdvEnsureEngine(); FlightInputHandler.state.mainThrottle = 0f; }

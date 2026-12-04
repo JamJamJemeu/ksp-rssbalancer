@@ -77,6 +77,8 @@ namespace RSSBalancer
             A("Spotkanie", "rdv.b3OrbitSlow", "33", "okrążenie", "zbliżenie, profil dwudobowy");
             A("Spotkanie", "rdv.arriveBehindKm", "10", "km", "przybycie tyle za celem – dalej MechJeb");
             A("Spotkanie", "rdv.transferReplanSec", "600", "s", "Hohmann pod cel przeliczany jeszcze raz z bieżącej orbity tyle przed impulsem (orbita mogła się zmienić od planu, np. RCS przy obrotach); 0 = bez");
+            A("Spotkanie", "rdv.rcsCoastOff", "1", "", "1 = RCS wyłączony w czasie czekania na impuls (obroty z RCS przesuwają orbitę), jeśli koła reakcyjne same dają radę; wraca przy impulsie, zbliżaniu i dokowaniu");
+            A("Spotkanie", "rdv.rcsCoastMaxTurnSec", "120", "s", "… „dają radę” = obrót o 180° samymi kołami krócej niż tyle");
             A("Spotkanie", "rdv.matchMaxKm", "40", "km", "wyrównanie prędkości tylko, gdy statek będzie bliżej celu; dalej program staje zamiast psuć orbitę; 0 = bez limitu");
             A("Spotkanie", "rdv.phasingMinKm", "195", "km", "orbita fazująca nie niżej");
             A("Spotkanie", "rdv.windowDays", "30", "doby", "jak daleko szukać okna startowego");
