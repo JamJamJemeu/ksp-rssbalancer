@@ -122,6 +122,9 @@ namespace RSSBalancer
                 // sprzeczny cel, PVG palił do końca paliwa (200 × 3079 km). Wysokość wstawienia = perygeum celu.
                 new[] { "DesiredAttachAltFixed", (altKm * 1000).ToString("F0", Inv) }, new[] { "DesiredAttachAlt", (altKm * 1000).ToString("F0", Inv) },
                 new[] { "DesiredInclination", inc.ToString("F2", Inv) }, new[] { "LastStage", aoLastStage.ToString(Inv) }, new[] { "OptimizeStageFlag", "False" },
+                // 1.60.1: kąt toru przy wstawieniu zawsze 0° (wstawienie w perygeum). Proton z Kvantem-2 (3–4.12.2026) miał w ustawieniach
+                // MechJeba 250° wpisane ręcznie – PVG: „Target unreachable (fixed bootstrapping)”, rakieta nie startowała.
+                new[] { "DesiredFPA", "0" },
                 new[] { "CoastStageFlag", "False" }, new[] { "UnguidedStagesFlag", "False" }, new[] { "SkipCircularization", "False" },
                 new[] { "PitchStartVelocity", pitchStart.ToString("F0", Inv) }, new[] { "PitchRate", Tun.S("ao.pitchRate") },
                 new[] { "Autostage", "True" }, new[] { "ForceRoll", "True" }, new[] { "VerticalRoll", "0" }, new[] { "TurnRoll", "0" } };
