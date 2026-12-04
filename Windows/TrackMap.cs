@@ -19,11 +19,15 @@ namespace RSSBalancer
     public class TrackMap : MonoBehaviour
     {
         private const int WindowId = 0x52535358;
-        private const float W = 940f, H = 640f;
+        private const float W = 940f, H = 664f;   // 1.60.1: +24 px na uchwyt skalowania pod przyciskami
         private const int TexW = 720, TexH = 360, NightW = 180, NightH = 90;
         private static readonly WindowPrefs P = new WindowPrefs("Mapa ЦУП", "trackmap.cfg", new Rect(120, 60, W, H), false);
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         private static float lonC = 60f;          // środek mapy (Bajkonur i ZSRR na środku – jak na ścianie ЦУП)
+        // 1.60.1: skala okna (uchwyt w prawym dolnym rogu, jak w telemetrii); zapisywana w trackmap.cfg
+        private const float MinScale = 0.5f, MaxScale = 2.0f;
+        private static float scale = 1f;
+        private bool resizing;
 
         public static bool Show { get { Load(); return P.Show; } set { Load(); P.Show = value; } }
 
@@ -32,6 +36,9 @@ namespace RSSBalancer
             if (!P.Load()) return;
             float c; if (float.TryParse(P.Get("center") ?? "", NumberStyles.Float, Inv, out c)) lonC = Mathf.Clamp(c, -180, 180);
             P.Set("center", lonC.ToString("F0", Inv));
+            float k; if (float.TryParse(P.Get("scale") ?? "", NumberStyles.Float, Inv, out k)) scale = Mathf.Clamp(k, MinScale, MaxScale);
+            P.Set("scale", scale.ToString("F3", Inv));
+            P.Scale = scale;
         }
 
         // ---- tekstury
@@ -70,6 +77,7 @@ namespace RSSBalancer
         private void Update()
         {
             Load();
+            Resize();
             Vessel v = FlightGlobals.ActiveVessel;
             if (!P.Show || v == null) return;
             CelestialBody b = v.mainBody;
@@ -93,7 +101,30 @@ namespace RSSBalancer
             if (Hud.Hidden && !BalancerSettings.TelemetryOnF2) return;
             TelemetryWindow.EnsureSkin();
             if (!styled) MakeStyles();
-            P.Moved(GUI.Window(WindowId, P.Place(W, H), DrawWindow, "", sWin));
+            P.Scale = scale;
+            Matrix4x4 old = GUI.matrix;
+            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
+            P.Moved(GUI.Window(WindowId, P.Place(W, H), DrawWindow, "", sWin));   // Place: okno nie ucieka za ekran
+            GUI.matrix = old;
+        }
+
+        /// <summary>Przeciąganie uchwytu w prawym dolnym rogu zmienia skalę okna (lewy górny róg zostaje w miejscu) – jak w telemetrii.</summary>
+        private void Resize()
+        {
+            if (!resizing) return;
+            if (!Input.GetMouseButton(0))
+            {
+                resizing = false;
+                P.Set("scale", scale.ToString("F3", Inv));
+                P.Save();
+                return;
+            }
+            float left = P.Rect.x * scale, top = P.Rect.y * scale;
+            float mx = Input.mousePosition.x, my = Screen.height - Input.mousePosition.y;
+            float ns = Mathf.Clamp(Math.Max((mx - left) / W, (my - top) / H), MinScale, MaxScale);
+            scale = ns; P.Scale = ns;
+            P.Rect.x = left / ns;
+            P.Rect.y = top / ns;
         }
 
         private void MakeStyles()
@@ -485,6 +516,15 @@ namespace RSSBalancer
             if (GUI.Button(new Rect(bx, y0 + 60, bw, 24), "УСКОР. К ОКНУ", sBtn)) WarpToWindow();
             if (GUI.Button(new Rect(bx, y0 + 90, 42, 24), "◄ 30°", sBtn)) { lonC = (float)Wrap180(lonC - 30); P.Set("center", lonC.ToString("F0", Inv)); P.Save(); }
             if (GUI.Button(new Rect(bx + 48, y0 + 90, 42, 24), "30° ►", sBtn)) { lonC = (float)Wrap180(lonC + 30); P.Set("center", lonC.ToString("F0", Inv)); P.Save(); }
+
+            // uchwyt skalowania (prawy dolny róg, pod przyciskami, obok śruby)
+            Rect grip = new Rect(W - 50, H - 28, 22, 22);
+            GUI.DrawTexture(grip, SovietSkin.Grip);
+            if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && grip.Contains(Event.current.mousePosition))
+            {
+                resizing = true;
+                Event.current.Use();
+            }
 
             GUI.DragWindow(new Rect(0, 0, W, 40));
         }
