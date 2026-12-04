@@ -349,7 +349,7 @@ namespace RSSBalancer
 
                 double vac;
                 bool hasVac = StockDeltaV.TotalVac(out vac);
-                DeltaVStageInfo st = StockDeltaV.Stage(v.currentStage);
+                StageDv st = StockDeltaV.Stage(v.currentStage);
 
                 StringBuilder sb = new StringBuilder();
                 Col(sb, N(v.missionTime, 1)); Col(sb, v.situation.ToString()); Col(sb, b.bodyName);
@@ -374,6 +374,7 @@ namespace RSSBalancer
                 double roll = Vector3.SignedAngle(hor.normalized, Vector3.ProjectOnPlane(topV, fwd).normalized, fwd);
                 Col(sb, N(roll, 1));
                 MjDiag(sb, v, up, north, east);
+                if (v.altitude < 2000 && v.missionTime < 60) MjPvgInputs(v);
                 Col(sb, v.targetObject != null ? v.targetObject.GetName().Replace(";", ",") : "");
                 Col(sb, N(thrust, 1)); Col(sb, N(mass, 3)); Col(sb, N(twr, 3)); Col(sb, v.currentStage.ToString(Inv));
                 Col(sb, hasVac ? N(vac, 0) : "");
@@ -500,6 +501,72 @@ namespace RSSBalancer
             }
             catch { }
             return null;
+        }
+
+        private string lastPvgIn = "";
+        private double lastPvgInT = -1e9;
+        private int pvgInCount;
+
+        /// <summary>
+        /// 1.60.1: dane wejściowe planera PVG MechJeba (etapy próżniowe: stage KSP, masa start/koniec, ISP, czas, Δv; cel; stan początkowy)
+        /// – do odtworzenia jego obliczeń poza grą tym samym MechJebLib (Proton z Kvantem-2: „Target unreachable”, 4.12.2026).
+        /// Zapis przy zmianie danych, najwyżej co 5 s, najwyżej 12 razy na lot.
+        /// </summary>
+        private void MjPvgInputs(Vessel v)
+        {
+            try
+            {
+                if (pvgInCount >= 12 || Time.realtimeSinceStartup - lastPvgInT < 5) return;
+                object core = MjMaster(v);
+                object stats = MjGet(core, "StageStats"), asc = MjGet(core, "AscentSettings");
+                if (stats == null || asc == null) return;
+                StringBuilder s = new StringBuilder("MechJeb PVG – dane wejściowe: etapy [stage m0 mf t ISP s Δv]");
+                if (MjGet(stats, "VacStats") is System.Collections.IEnumerable list)
+                    foreach (object f in list)
+                        s.Append(" | ").Append(MjNum(MjGet(f, "KSPStage"), 0)).Append(' ').Append(MjNum(MjGet(f, "StartMass"), 3)).Append(' ')
+                         .Append(MjNum(MjGet(f, "EndMass"), 3)).Append(' ').Append(MjNum(MjGet(f, "Isp"), 2)).Append(' ')
+                         .Append(MjNum(MjGet(f, "DeltaTime"), 2)).Append(' ').Append(MjNum(MjGet(f, "DeltaV"), 1));
+                s.Append(" ; cel pe ").Append(MjNum(MjGet(asc, "DesiredOrbitAltitude"), 0)).Append(" ap ").Append(MjNum(MjGet(asc, "DesiredApoapsis"), 0))
+                 .Append(" attFixed ").Append(MjNum(MjGet(asc, "DesiredAttachAltFixed"), 0)).Append(" att ").Append(MjNum(MjGet(asc, "DesiredAttachAlt"), 0))
+                 .Append(" inc ").Append(MjNum(MjGet(asc, "DesiredInclination"), 3)).Append(" fpa ").Append(MjNum(MjGet(asc, "DesiredFPA"), 4))
+                 .Append(" lastStage ").Append(MjNum(MjGet(asc, "LastStage"), 0)).Append(" optStage ").Append(MjNum(MjGet(asc, "OptimizeStage"), 0))
+                 .Append(" coastStage ").Append(MjNum(MjGet(asc, "CoastStage"), 0)).Append(" minDv ").Append(MjNum(MjGet(asc, "MinDeltaV"), 1))
+                 .Append(" attFlag ").Append(MjGet(asc, "AttachAltFlag")).Append(" plane ").Append(MjGet(asc, "LaunchingToPlane"))
+                 .Append(" lan ").Append(MjGet(asc, "LaunchingToLan")).Append(" matchLan ").Append(MjGet(asc, "LaunchingToMatchLan"));
+                s.Append(" ; r0 ").Append(MjVec(MjGet(stats, "VacR"))).Append(" v0 ").Append(MjVec(MjGet(stats, "VacV"))).Append(" u0 ").Append(MjVec(MjGet(stats, "VacU")))
+                 .Append(" mu ").Append(v.mainBody.gravParameter.ToString("R", Inv)).Append(" R ").Append(v.mainBody.Radius.ToString("R", Inv));
+                object gd = MjGet(core, "Guidance");
+                if (gd != null) s.Append(" ; status ").Append(MjGet(gd, "Status"));
+                string txt = s.ToString();
+                // porównanie bez stanu początkowego (zmienia się z obrotem Ziemi)
+                string key = txt.Substring(0, txt.IndexOf(" ; r0 ", StringComparison.Ordinal) < 0 ? txt.Length : txt.IndexOf(" ; r0 ", StringComparison.Ordinal));
+                if (key == lastPvgIn) return;
+                lastPvgIn = key; lastPvgInT = Time.realtimeSinceStartup; pvgInCount++;
+                AddEvent(txt);
+            }
+            catch (Exception e) { Debug.Log("[RSSBalancer] MjPvgInputs: " + e.Message); pvgInCount = 99; }
+        }
+
+        private static string MjNum(object o, int dec)
+        {
+            if (o == null) return "?";
+            object val = o;
+            Type t = o.GetType();
+            if (!(o is double) && !(o is float) && !(o is int))
+            {
+                // EditableDoubleMult / EditableInt: pole lub właściwość Val
+                System.Reflection.PropertyInfo pi = t.GetProperty("Val", MjFlags);
+                System.Reflection.FieldInfo fi = pi == null ? t.GetField("Val", MjFlags) : null;
+                val = pi != null ? pi.GetValue(o, null) : fi != null ? fi.GetValue(o) : o;
+            }
+            try { return Convert.ToDouble(val, Inv).ToString("F" + dec, Inv); } catch { return val.ToString(); }
+        }
+
+        private static string MjVec(object o)
+        {
+            if (o == null) return "?";
+            double x = Convert.ToDouble(MjGet(o, "x") ?? 0.0), y = Convert.ToDouble(MjGet(o, "y") ?? 0.0), z = Convert.ToDouble(MjGet(o, "z") ?? 0.0);
+            return "(" + x.ToString("R", Inv) + "," + y.ToString("R", Inv) + "," + z.ToString("R", Inv) + ")";
         }
 
         private static object MjMaster(Vessel v)

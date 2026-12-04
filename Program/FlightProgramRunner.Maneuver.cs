@@ -94,7 +94,7 @@ namespace RSSBalancer
             mplan.Add(MPh.Done);
             mIdx = 0; mph = mplan[0]; mBurnUT = double.NaN; mWarpedFor = double.NaN;
             double have = 0;
-            try { VesselDeltaV vd = vessel.VesselDeltaV; if (vd != null) have = vd.TotalDeltaVVac; } catch { }
+            try { if (vessel == FlightGlobals.ActiveVessel) StockDeltaV.TotalVac(out have); else { VesselDeltaV vd = vessel.VesselDeltaV; if (vd != null) have = vd.TotalDeltaVVac; } } catch { }
             bool cheat = CheatOptions.InfinitePropellant;
             ManeuverInfo = (mBi ? "dwueliptyczny przez " + ((mRhi - R) / 1000).ToString("F0", Inv) + " km" : "bezpośredni") +
                            ", Δv ≈ " + need.ToString("F0", Inv) + " m/s (A " + dvA.ToString("F0", Inv) + (dvB < 1e9 ? ", B " + dvB.ToString("F0", Inv) : "") + "), zmiana nachylenia " + di.ToString("F1", Inv) + "°" +

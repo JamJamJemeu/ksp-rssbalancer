@@ -84,14 +84,14 @@ namespace RSSBalancer
             rep.Add("Cel: orbita " + OrbitLabel(peKm, apKm) + (fromUi ? " (wpisana w zakładce)" : "") + ", nachylenie " + inc.ToString("F1", Inv) + "°" + incNote + "; potrzeba ≈ " + need.ToString("F0", Inv) + " m/s");
             rep.Add("Rakieta: Δv (próżnia) " + vac.ToString("F0", Inv) + " m/s, TWR na starcie " + twr.ToString("F2", Inv) +
                     (aoLastStage > 0 ? " (stage'e ≥ " + aoLastStage + "; niższe to statek – MechJeb ich nie odpali)" : ""));
-            VesselDeltaV vdv = StockDeltaV.Current();
+            List<StageDv> vdv = StockDeltaV.Stages();
             string weak = "";
-            if (vdv != null && vdv.OperatingStageInfo != null)
+            if (vdv != null)
             {
-                List<DeltaVStageInfo> st = new List<DeltaVStageInfo>(vdv.OperatingStageInfo);
+                List<StageDv> st = new List<StageDv>(vdv);
                 st.Sort((x, y) => y.stage.CompareTo(x.stage));
                 bool first = true;
-                foreach (DeltaVStageInfo si in st)
+                foreach (StageDv si in st)
                 {
                     if (si == null || si.deltaVinVac < 1 || si.stage < aoLastStage) continue;
                     string line = "  stopień " + si.stage + ": Δv " + si.deltaVinVac.ToString("F0", Inv) + " m/s, TWR " + (first ? si.TWRASL.ToString("F2", Inv) + " (ziemia)" : si.TWRVac.ToString("F2", Inv)) +
