@@ -125,6 +125,13 @@ namespace RSSBalancer
                 // 1.60.1: kąt toru przy wstawieniu zawsze 0° (wstawienie w perygeum). Proton z Kvantem-2 (3–4.12.2026) miał w ustawieniach
                 // MechJeba 250° wpisane ręcznie – PVG: „Target unreachable (fixed bootstrapping)”, rakieta nie startowała.
                 new[] { "DesiredFPA", "0" },
+                // 1.60.1: komplet pól, których używa wznoszenie PVG MechJeba 2.15 (AscentBaseAutopilot, PVGAutopilot, PVGGlueBall), z wartościami
+                // z udanego lotu Protona z MIR DOS (1.12.2026). Kvant-2 (4.12.2026) miał wyłączony ogranicznik Q·α – MechJeb wracał do starego
+                // ogranicznika kąta natarcia 5° i rakieta leciała płasko za wektorem prędkości (PVG chciał 50°, lot 7°, apogeum 41 km).
+                new[] { "LimitQaEnabled", "True" }, new[] { "LimitQa", Tun.S("ao.limitQa") }, new[] { "LimitAoA", "True" }, new[] { "MaxAoA", "5" },
+                new[] { "AOALimitFadeoutPressure", "2500" }, new[] { "StagingTriggerFlag", "False" }, new[] { "CoastBeforeFlag", "False" },
+                new[] { "MinDeltaV", "40" }, new[] { "PreStageTime", "10" }, new[] { "OptimizerPauseTime", "5" }, new[] { "RollAltitude", "2000" },
+                new[] { "LaunchingToPlane", "False" }, new[] { "LaunchingToLan", "False" }, new[] { "LaunchingToMatchLan", "False" },
                 new[] { "CoastStageFlag", "False" }, new[] { "UnguidedStagesFlag", "False" }, new[] { "SkipCircularization", "False" },
                 new[] { "PitchStartVelocity", pitchStart.ToString("F0", Inv) }, new[] { "PitchRate", Tun.S("ao.pitchRate") },
                 new[] { "Autostage", "True" }, new[] { "ForceRoll", "True" }, new[] { "VerticalRoll", "0" }, new[] { "TurnRoll", "0" } };
