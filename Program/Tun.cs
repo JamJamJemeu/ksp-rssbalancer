@@ -125,8 +125,8 @@ namespace RSSBalancer
 
         static bool IsSettingKey(string k) { return k.IndexOf('.') > 0 && !k.StartsWith("thrust.", StringComparison.OrdinalIgnoreCase); }
 
-        /// <summary>Wczytuje ustawienia: domyślne → Ustawienia.cfg → plik programu. Zwraca opis zmienionych.</summary>
-        public static string Load(ConfigNode program)
+        /// <summary>Wczytuje ustawienia: domyślne → Ustawienia.cfg → plik programu → rakiety.cfg (węzeł RAKIETA statku). Zwraca opis zmienionych.</summary>
+        public static string Load(ConfigNode program, ConfigNode ship = null)
         {
             vals.Clear(); cacheD.Clear(); Extra.Clear();
             var changed = new List<string>();
@@ -146,6 +146,10 @@ namespace RSSBalancer
                 // zgodność wstecz
                 if (program.HasValue("separationFar")) Put("sep.far", program.GetValue("separationFar"), "program", changed);
             }
+            // 1.60.1: ustawienia jednej rakiety (rakiety.cfg, np. mj.ascent.PitchRate = 0.5 dla Protona z Kvantem-2) –
+            // ten sam program „dowolna rakieta” leci każdą rakietą z jej własnymi liczbami, bez kopii programu.
+            if (ship != null)
+                foreach (ConfigNode.Value v in ship.values) if (IsSettingKey(v.name) || byKey.ContainsKey(v.name)) Put(v.name, v.value, "rakiety.cfg", changed);
             WriteList();
             return changed.Count == 0 ? "" : "Ustawienia zmienione: " + string.Join(", ", changed.ToArray());
         }

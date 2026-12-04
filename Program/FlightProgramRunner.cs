@@ -207,7 +207,7 @@ namespace RSSBalancer
             FlightLogger.StartFor(vessel);
             FlightLogger.Event("Program lotu: start „" + p.name + "”");
             Debug.Log("[RSSBalancer] Program lotu: start " + p.name);
-            string tunInfo = Tun.Load(p.node);
+            string tunInfo = Tun.Load(p.node, FlightPrograms.SavedShipNode(vessel != null ? vessel.vesselName : null));
             if (tunInfo.Length > 0) FlightLogger.Event(tunInfo);
             LoadRendezvousSettings(p.node);
             rdv = RDV.None; rdvTarget = null; rdvB3Orbit = RdvB3Orbit1; rdvEngineAt = double.NaN; blk = null; blkB1UT = double.NaN; blkDocking = false; blkStopPending = false; rdvB3Plan = double.NaN; RendezvousInfo = ""; sepPayloadUT = double.NaN;

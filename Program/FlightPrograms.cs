@@ -97,6 +97,22 @@ namespace RSSBalancer
             return null;
         }
 
+        /// <summary>1.60.1: węzeł RAKIETA danego statku z rakiety.cfg (albo null). Klucze z kropką (ao.*, mj.ascent.*, rdv.* …)
+        /// to ustawienia programu tylko dla tej rakiety – Tun.Load stosuje je po pliku programu.</summary>
+        public static ConfigNode SavedShipNode(string ship)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(ship) || !File.Exists(ShipsFile)) return null;
+                ConfigNode root = ConfigNode.Load(ShipsFile);
+                if (root == null) return null;
+                foreach (ConfigNode n in root.GetNodes("RAKIETA"))
+                    if (n.GetValue("ship") == ship) return n;
+            }
+            catch (Exception e) { Debug.LogWarning("[RSSBalancer] rakiety.cfg: " + e.Message); }
+            return null;
+        }
+
         public static void SaveStageAt(string ship, string stageAt)
         {
             if (string.IsNullOrEmpty(ship) || stageAt == null) return;
