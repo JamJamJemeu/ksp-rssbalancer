@@ -81,6 +81,16 @@ namespace RSSBalancer
             public Regex fairingRx = new Regex(@"fairing|faring|shroud", RegexOptions.IgnoreCase);
             public double liftoffMass, liftoffTwr;
             public readonly List<StageDef> stages = new List<StageDef>();
+            public ConfigNode node;              // 1.60.1: klucze z kropką (np. mj.ascent.PitchRate) = ustawienia programu dla każdej rakiety z tym wzorcem
+        }
+
+        /// <summary>1.60.1: wzorzec po nazwie (rakiety.cfg: template = …) albo null.</summary>
+        public static RocketDef ByName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            EnsureLoaded();
+            foreach (RocketDef d in Defs) if (string.Equals(d.name, name, StringComparison.OrdinalIgnoreCase)) return d;
+            return null;
         }
 
         public class Found
@@ -156,7 +166,7 @@ namespace RSSBalancer
             RocketDef d = new RocketDef
             {
                 name = S(n, "name"), aliases = S(n, "aliases"), info = S(n, "info"), profile = S(n, "profile"),
-                source = S(n, "source"), payload = S(n, "payload"), liftoffMass = D(n, "liftoffMass"), liftoffTwr = D(n, "liftoffTwr")
+                source = S(n, "source"), payload = S(n, "payload"), liftoffMass = D(n, "liftoffMass"), liftoffTwr = D(n, "liftoffTwr"), node = n
             };
             if (d.name.Length == 0) { err = "ROCKET bez nazwy"; return null; }
             d.exclude = S(n, "exclude");
