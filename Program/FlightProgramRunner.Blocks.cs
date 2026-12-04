@@ -31,6 +31,7 @@ namespace RSSBalancer
             public double ut = double.NaN, rOpp = double.NaN, t0, timeout = double.NaN;
             public string to;               // apsisBurn: dokąd
             public bool atNow;
+            public bool replanned;          // 1.60.1: transfer przeliczony tuż przed impulsem
         }
         Blk blk;
         double blkB1UT = double.NaN;
@@ -294,6 +295,18 @@ namespace RSSBalancer
                             rdvAltT = RelPos(to, best + 0.5 * RdvPlanner.Per(mu, 0.5 * (RelPos(me, best).magnitude + rT))).magnitude - R;
                             RdvLog(blk.name + " za " + KSPUtil.PrintTimeCompact(best - now, false) + ": apogeum → " + (rdvAltT / 1000).ToString("F1", Inv) + " km, przybycie " + (stop / 1000).ToString("F1", Inv) + " km za celem");
                         }
+                        // 1.60.1: plan z bieżącej orbity tuż przed impulsem. Proton z Kvantem-2 (4.12.2026): plan liczony 18 h
+                        // wcześniej, a obroty z włączonym RCS obniżyły orbitę o ~3 km – przybycie ok. 200 km od celu, wyrównanie
+                        // prędkości 239 m/s „w górę” (orbita 197 × 516 km).
+                        double rpl = Tun.D("rdv.transferReplanSec");
+                        if (!blk.replanned && rpl > 0 && blk.ut - now < rpl && blk.ut - now > 120)
+                        {
+                            blk.replanned = true;
+                            double old = blk.ut;
+                            blk.ut = double.NaN; rdvB3Plan = old;
+                            RdvLog(blk.name + ": przeliczam z bieżącej orbity " + (me.PeA / 1000).ToString("F1", Inv) + "×" + (me.ApA / 1000).ToString("F1", Inv) + " km");
+                            return;   // następna klatka: nowe szukanie wokół starego terminu
+                        }
                         double rB = RelPos(me, blk.ut).magnitude, d1, d2, th0;
                         RdvPlanner.Hohmann(mu, rB, R + rdvAltT, out d1, out d2, out th0);
                         if (!RdvWait(blk.ut, d1)) return;
@@ -310,6 +323,14 @@ namespace RSSBalancer
                     if (blk.st == 0)
                     {
                         Vector3d dv = RelVel(to, blk.ut) - RelVel(me, blk.ut);
+                        // 1.60.1: z daleka wektor prędkości celu ma inny kierunek – „wyrównanie” to wtedy duży impuls w bok/w górę,
+                        // który psuje orbitę (Kvant-2 4.12.2026: 239 m/s ok. 200 km od celu → 197 × 516 km). Program staje.
+                        double far = (RelPos(to, blk.ut) - RelPos(me, blk.ut)).magnitude, maxKm = Tun.D("rdv.matchMaxKm");
+                        if (maxKm > 0 && far > maxKm * 1000)
+                        {
+                            BlkFail("wyrównanie prędkości: w chwili impulsu statek będzie " + (far / 1000).ToString("F0", Inv) + " km od celu (limit " + maxKm.ToString("F0", Inv) + " km, rdv.matchMaxKm), prędkość względna " + dv.magnitude.ToString("F0", Inv) + " m/s – nie wykonuję, orbita zostaje");
+                            return;
+                        }
                         bool go = blk.atNow || RdvWait(blk.ut, dv.magnitude);
                         holdDir = dv.normalized; holdMode = Hold.Inertial; holdAttitude = true;
                         if (!go) return;
