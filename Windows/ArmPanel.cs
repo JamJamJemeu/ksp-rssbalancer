@@ -65,8 +65,8 @@ namespace RSSBalancer
         private const float BerthLoose = 0.15f;     // [m] luźny przegub chwytaka bliżej niż tyle (magnes portu wyrówna)
         // 1.61: stabilność – płynny ruch zależny od ładunku i sztywniejsza fizyka (wartości z RSSB_ARM w cfg, tu domyślne)
         private float tipSpeed = 0.60f;            // [m/s] najszybszy ruch końca ramienia bez ładunku
-        private float tipAccel = 0.10f;            // [m/s²] rozbieg i hamowanie bez ładunku
-        private float loadHalfMass = 3f;           // [t] przy takim ładunku prędkość i przyspieszenie spadają o połowę
+        private float tipAccel = 0.40f;            // [m/s²] rozbieg i hamowanie bez ładunku
+        private float loadHalfMass = 10f;           // [t] przy takim ładunku prędkość i przyspieszenie spadają o połowę
         private int solverIter = 40, solverVelIter = 12; // iteracje PhysX dla brył ramienia i ładunku (domyślnie 6/1)
         private float payMass, loadT = -1f;
         private string lastGrapState = "";
@@ -106,16 +106,19 @@ namespace RSSBalancer
             int z;
             if (int.TryParse(P.Get("zoom"), out z)) zoom = Mathf.Clamp(z, 0, Fovs.Length - 1);
             if (int.TryParse(P.Get("speed"), out z)) speed = Mathf.Clamp(z, 0, Speeds.Length - 1);
+            string lg = P.Get("lang"); if (lg == "pl" || lg == "ru") lang = lg;
             Save(false);
         }
 
         private static void Save(bool write = true)
         {
-            P.Set("zoom", zoom.ToString(Inv)); P.Set("speed", speed.ToString(Inv));
+            P.Set("zoom", zoom.ToString(Inv)); P.Set("speed", speed.ToString(Inv)); P.Set("lang", lang);
             if (write) P.Save();
         }
 
-        private static bool Ru { get { return BalancerSettings.TelemetryRussian; } }
+        // 1.62: język pulpitu – przycisk PL/RU na pulpicie (zapis w armpanel.cfg); bez wyboru jak w ustawieniach telemetrii
+        private static string lang = "";
+        private static bool Ru { get { return lang == "" ? BalancerSettings.TelemetryRussian : lang == "ru"; } }
         private static string L(string ru, string pl) { return Ru ? ru : pl; }
 
         private void OnDestroy() { if (tv != null) tv.Dispose(); try { tel?.Flush(); tel?.Dispose(); } catch { } tel = null; }
@@ -219,26 +222,19 @@ namespace RSSBalancer
             return Mathf.Clamp(a, Mathf.Min(lim.x, lim.y), Mathf.Max(lim.x, lim.y));
         }
 
-        // Kąt przegubu. Pole BaseServo.currentAngle KSP odświeża TYLKO przy otwartym menu części (BaseServo.Update → UpdatePAWUI,
-        // gdy partActionMenuOpen) – po wczytaniu zapisu stoi na 0 przy rozłożonym ramieniu (test 05.12: liczniki +000, „stop” zadawał
-        // 0° i ramię składało się na płasko). Rzeczywisty kąt liczy chroniona BaseServo.currentTransformAngle() z obrotu ruchomej
-        // części – wołana przez delegata (odbicie raz), awaryjnie pole.
-        private static Func<ModuleRoboticRotationServo, float> curFn; private static bool curTried;
+        // Kąt przegubu. Pole BaseServo.currentAngle KSP odświeża tylko przy otwartym menu części (po wczytaniu stoi na 0), a jego
+        // źródło – BaseServo.currentTransformAngle() – bierze kąt z localEulerAngles ruchomej części. Dla osi X Unity rozkłada
+        // obrót > 90° jako (180° − θ, 180°, 180°), więc nadgarstek na 100° czytał się jako 80° (test 22.12: WR 79,7° przy 100,4° w
+        // geometrii zapisu, łokieć 86,3° zamiast 93,7°) – ПРИЧАЛ czekał wiecznie na „dojście”, a ruch ręczny zaczynał od złego kąta.
+        // Tu: kąt skrętu (twist) lokalnego obrotu ruchomej części wokół osi przegubu – 2·atan2(q·oś, w), poprawny w całym zakresie.
         private static float Cur(ModuleRoboticRotationServo s)
         {
-            if (!curTried)
-            {
-                curTried = true;
-                try
-                {
-                    var mi = typeof(BaseServo).GetMethod("currentTransformAngle", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public, null, Type.EmptyTypes, null);
-                    if (mi != null && mi.ReturnType == typeof(float)) curFn = (Func<ModuleRoboticRotationServo, float>)Delegate.CreateDelegate(typeof(Func<ModuleRoboticRotationServo, float>), mi);
-                    Debug.Log("[RSSBalancer] ПУМ: kąt przegubów z " + (curFn != null ? "BaseServo.currentTransformAngle()" : "pola currentAngle (brak metody!)"));
-                }
-                catch (Exception e) { Debug.LogWarning("[RSSBalancer] ПУМ: currentTransformAngle niedostępna: " + e.Message); }
-            }
-            if (curFn != null) { try { return curFn(s); } catch { } }
-            return s.currentAngle;
+            GameObject mo = s.MovingObject();
+            if (mo == null) return s.currentAngle;
+            Quaternion q = mo.transform.localRotation;
+            Vector3 a = s.GetMainAxis().normalized;
+            float p = q.x * a.x + q.y * a.y + q.z * a.z;
+            return Mathf.DeltaAngle(0f, 2f * Mathf.Atan2(p, q.w) * Mathf.Rad2Deg);
         }
 
         private static void SetTarget(Joint j, float a)
@@ -255,7 +251,8 @@ namespace RSSBalancer
         private float LoadScale() { return 1f / (1f + payMass / Mathf.Max(0.1f, loadHalfMass)); }
 
         private float MaxRate(Joint j) { return Mathf.Min(Speeds[speed], tipSpeed * LoadScale() / Mathf.Max(0.5f, j.r) * Mathf.Rad2Deg); }
-        private float MaxAcc(Joint j) { return Mathf.Max(0.05f, tipAccel * LoadScale() / Mathf.Max(0.5f, j.r) * Mathf.Rad2Deg); }
+        // 1.62: minimum 0,5°/s² – przy 0,05°/s² krótkie naciśnięcie ◄ ► ruszało przegub o dziesiąte części stopnia (test 22.12)
+        private float MaxAcc(Joint j) { return Mathf.Max(0.5f, tipAccel * LoadScale() / Mathf.Max(0.5f, j.r) * Mathf.Rad2Deg); }
 
         private void Drive(Joint j, float goal)
         {
@@ -613,6 +610,7 @@ namespace RSSBalancer
             bool loose = caught && grapple.IsLoose();
             bool allLocked = AllLocked();
             if (Ap28Skin.Rock(new Rect(672, 2, 16, 14), "X", false)) Show = false;
+            LangButton(new Rect(642, 2, 26, 14));
 
             // ---- ПОЛОЖЕНИЕ
             for (int i = 0; i < poses.Count; i++)
@@ -708,6 +706,7 @@ namespace RSSBalancer
             // ---- płyta 1: sekcje jak w An-28 (АВТОТРИМ | ПИТАНИЕ | …): położenia, stop, chwytak, przegub, zamki
             An28Skin.Panel(new Rect(10, 10, 680, 124), null);
             if (Ap28Skin.Rock(new Rect(672, 4, 16, 14), "X", false)) Show = false;
+            LangButton(new Rect(642, 4, 26, 14));
             float top = 20, bot = 126;
             // ПОЛОЖЕНИЕ: lampka nad każdym przyciskiem (świeci, gdy to położenie jest wykonywane)
             float secW = Math.Max(160f, poses.Count * 80f);
@@ -1080,6 +1079,12 @@ namespace RSSBalancer
                 berthLog = Time.time;
                 Debug.Log("[RSSBalancer] ПРИЧАЛ Move: " + (mvS * 100).ToString("F0", Inv) + "%, port " + Vector3.Distance(bObj.nodeTransform.position, bTgt.nodeTransform.position).ToString("F2", Inv) + " m od celu");
             }
+        }
+
+        /// <summary>Przełącznik języka pulpitu: pokazuje język, na który przełączy.</summary>
+        private static void LangButton(Rect r)
+        {
+            if (Ap28Skin.Rock(r, Ru ? "PL" : "RU", false)) { lang = Ru ? "pl" : "ru"; Save(); }
         }
 
         private void BerthButton(Rect r)
