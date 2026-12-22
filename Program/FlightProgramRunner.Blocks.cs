@@ -198,7 +198,9 @@ namespace RSSBalancer
             Orbit me = vessel.orbit, to = rdvTarget.orbit; double now = Planetarium.GetUniversalTime();
             rdvLaunchUT = now - vessel.missionTime;
             double T = me.period, tPe = now + me.timeToPe;
-            double b1Orbit = StepNum(n, "b1Orbit", RdvB1Revs + 1);
+            // 1.61: profil zbliżania (wybrany w oknie startowym albo domyślny) – impuls 1 i okrążenia zbliżenia z profilu
+            RdvProfile sp = rdvProfile.Length > 0 || RdvPlan != null ? ProfileSpec(rdvProfile) : null;
+            double b1Orbit = sp != null ? sp.b1Revs + 1 : StepNum(n, "b1Orbit", RdvB1Revs + 1);
             double tMin = rdvLaunchUT + (b1Orbit - 1) * T;
             while (tPe < tMin) tPe += T;
             if (tPe - now < 120) tPe += T;
@@ -208,9 +210,36 @@ namespace RSSBalancer
             double rMin = Math.Max(R + StepNum(n, "minKm", RdvRMinAlt / 1000) * 1000, rB1 + 2000);
             double theta1 = PhaseAt(me, to, tPe), dv, te, thU;
             // 1.49: oba profile z programu nie pasują (inna rakieta – inna faza we wstawieniu) – szukamy kolejnych okrążeń
-            var orbs = new List<int> { o1, o2 };
+            var orbs = new List<int>();
             int oMax = (int)StepNum(n, "b3OrbitMax", Math.Max(o2, o1) + 16);
-            for (int o = o1 + 1; o <= oMax; o++) if (o != o2) orbs.Add(o);
+            if (sp != null)
+            {
+                // najpierw okrążenie z planu okna startowego, potem okrążenia profilu, dalej kolejne
+                if (RdvPlan != null && RdvPlan.b3 > 0) orbs.Add(RdvPlan.b3);
+                foreach (int o in sp.orbits) if (!orbs.Contains(o)) orbs.Add(o);
+                oMax = Math.Max(oMax, sp.orbits[sp.orbits.Length - 1]);
+                for (int o = sp.orbits[0] + 1; o <= oMax; o++) if (!orbs.Contains(o)) orbs.Add(o);
+                o1 = orbs[0]; o2 = orbs.Count > 1 ? orbs[1] : o1;
+            }
+            else
+            {
+                orbs.Add(o1); orbs.Add(o2);
+                for (int o = o1 + 1; o <= oMax; o++) if (o != o2) orbs.Add(o);
+            }
+            if (sp != null && sp.minDv)
+            {
+                // minimum Δv: najtańsze okrążenie na początek listy (przy równym Δv – wcześniejsze przybycie)
+                int bestO = -1; double bestS = double.MaxValue;
+                foreach (int orb in orbs)
+                {
+                    double pl = rdvLaunchUT + RdvAscT + (orb - 1) * T + RdvAscT;
+                    double dvx, tex, thx;
+                    if (double.IsNaN(RdvPlanner.SolveAnyPhase(mu, theta1, rB1, rOpp, to.semiMajorAxis, pl - tPe, stop, rMin, out dvx, out tex, out thx))) continue;
+                    double sc = Math.Round(dvx) * 1e9 + tex;
+                    if (sc < bestS) { bestS = sc; bestO = orb; }
+                }
+                if (bestO > 0) { orbs.Remove(bestO); orbs.Insert(0, bestO); }
+            }
             foreach (int orb in orbs)
             {
                 double plan = rdvLaunchUT + RdvAscT + (orb - 1) * T + RdvAscT;

@@ -12,7 +12,20 @@ namespace RSSBalancer
         public Vessel target;
         public double L, phaseDeg, dv, tDock, padLat, padLon, insLat, insLon, ascT, insPe, insAp, computed;
         public int b3;
+        public int b1Revs;          // 1.61: impuls 1 po tylu obiegach (z profilu)
         public bool oneDay;
+        public string profile = "doba", profileRu = "1 СУТ";   // 1.61: profil zbliżania (id i napis na mapie ЦУП)
+    }
+
+    /// <summary>1.61: profil zbliżania – impuls 1, okrążenia zbliżenia do wyboru, sposób wyboru okna.</summary>
+    public class RdvProfile
+    {
+        public string id = "doba", label = "", ru = "1 СУТ";
+        public int b1Revs = 3;
+        public int[] orbits = { 17, 33 };
+        public bool minDv;          // okno i okrążenie o najmniejszym Δv (przy równym – wcześniejsze dokowanie)
+        public bool firstOnly;      // pierwsze pasujące okno (profil krótki)
+        public int maxDays = 30;
     }
 
     /// <summary>Automat spotkania na orbicie (fazy RDV, impulsy, okno startowe) – obliczenia w <see cref="RdvPlanner"/>.</summary>
@@ -30,6 +43,9 @@ namespace RSSBalancer
         double RdvNodeLate = 90;         // rdv.nodeLateSec – korekta płaszczyzny najpóźniej tyle [s] po węźle          // rdv.windowDays – jak daleko szukać okna startowego
         int RdvB1Revs = 3;               // rdv.b1AfterRevs – impuls 1 po tylu obiegach (3 → 4. okrążenie)
         int RdvB3Orbit1 = 17, RdvB3Orbit2 = 33;   // rdv.b3Orbit, rdv.b3OrbitSlow – okrążenie zbliżenia (profil 1- i 2-dobowy)
+        // 1.61: profil zbliżania wybrany w oknie startowym ("" = rdv.profile z ustawień)
+        string rdvProfile = "";
+        static readonly string[] RdvProfileIds = { "historyczny", "krotki", "doba", "minimum" };
         double RdvEngineDelay = 3;       // rdv.engineDelay – [s] po oddzieleniu: stage silnika statku (KTDU + panele); < 0 = wcale
         string RdvMjDist = "100", RdvMjSpeed = "5";   // rdv.mechjebDistance [m], rdv.mechjebMaxSpeed [m/s]
         double RdvDockStart = 200, RdvDockStartSpeed = 0.5;   // rdv.dockStartDistance [m], rdv.dockStartSpeed [m/s]
@@ -122,9 +138,10 @@ namespace RSSBalancer
             rdvInsPeKm = pe; rdvInsApKm = ap;
         }
 
-        bool FindRendezvousWindow(Vessel tgt, int maxDays, out double L, out int b3, out double theta, out double dv, out double tDock)
+        bool FindRendezvousWindow(Vessel tgt, RdvProfile sp, out double L, out int b3, out double theta, out double dv, out double tDock)
         {
             L = theta = dv = tDock = double.NaN; b3 = 0;
+            int maxDays = sp.maxDays, b1R = sp.b1Revs;
             CelestialBody b = vessel.mainBody; Orbit to = tgt.orbit;
             double now = Planetarium.GetUniversalTime(), rotP = b.rotationPeriod, mu = b.gravParameter, R = b.Radius;
             Vector3d n = Vector3d.Cross(RelPos(to, now), RelVel(to, now)).normalized;
@@ -157,26 +174,51 @@ namespace RSSBalancer
                 }
                 prev = cur;
             }
-            foreach (int prof in new[] { RdvB3Orbit1, RdvB3Orbit2 })
-                foreach (double Lc in cands)
-                {
-                    Vector3d pIns = inert(insLat, insLon, Lc + RdvAscT);
-                    Vector3d pT = RelPos(to, Lc + RdvAscT).normalized;
-                    double th0 = RdvPlanner.Wrap2Pi(RdvPlanner.SignedAngle(pIns, pT, n));
-                    double th1 = th0 + nT * RdvB1Revs * TI - 2 * Math.PI * RdvB1Revs;
-                    double dtB3 = (prof - 1) * TI + RdvAscT - RdvB1Revs * TI;
-                    double d, te, thU;
-                    double rph = RdvPlanner.SolveAnyPhase(mu, th1, rp, ra, rT, dtB3, RdvStop, R + RdvRMinAlt, out d, out te, out thU);
-                    if (double.IsNaN(rph)) continue;
-                    if (double.IsNaN(L) || Lc < L - 1)
+            if (sp.id != "krotki" && sp.id != "minimum" && !sp.minDv && !sp.firstOnly)
+            {
+                // profile 1-/2-dobowe: najwcześniejsze okno; drugie okrążenie z listy tylko, gdy pierwsze jest dużo później (> 2 doby)
+                foreach (int prof in sp.orbits)
+                    foreach (double Lc in cands)
                     {
-                        // profil dwudobowy tylko, gdy jednodobowy jest dużo później (> 2 doby)
-                        if (prof == RdvB3Orbit2 && !double.IsNaN(L) && L - Lc < 2 * 86400) continue;
-                        L = Lc; b3 = prof; theta = th0; dv = d; tDock = te + RdvB1Revs * TI + RdvAscT;
+                        double th0, d, te;
+                        if (!WindowSolve(tgt, Lc, prof, b1R, insLat, insLon, n, rp, ra, rT, TI, nT, mu, R, out th0, out d, out te)) continue;
+                        if (double.IsNaN(L) || Lc < L - 1)
+                        {
+                            if (prof != sp.orbits[0] && !double.IsNaN(L) && L - Lc < 2 * 86400) continue;
+                            L = Lc; b3 = prof; theta = th0; dv = d; tDock = te + b1R * TI + RdvAscT;
+                        }
+                        break;      // dla danego profilu interesuje nas pierwsze dobre okno
                     }
-                    break;      // dla danego profilu interesuje nas pierwsze dobre okno
+                return !double.IsNaN(L);
+            }
+            // krótki: pierwsze pasujące okno; minimum: najmniejsze Δv (przy równym – wcześniejsze dokowanie)
+            double best = double.MaxValue;
+            foreach (double Lc in cands)
+                foreach (int prof in sp.orbits)
+                {
+                    double th0, d, te;
+                    if (!WindowSolve(tgt, Lc, prof, b1R, insLat, insLon, n, rp, ra, rT, TI, nT, mu, R, out th0, out d, out te)) continue;
+                    double tD = te + b1R * TI + RdvAscT;
+                    if (sp.firstOnly) { L = Lc; b3 = prof; theta = th0; dv = d; tDock = tD; return true; }
+                    double score = Math.Round(d) * 1e9 + (Lc + tD - now);
+                    if (score < best) { best = score; L = Lc; b3 = prof; theta = th0; dv = d; tDock = tD; }
                 }
             return !double.IsNaN(L);
+        }
+
+        /// <summary>Czy z okna Lc da się dolecieć do celu z zbliżeniem na okrążeniu prof (impuls 1 po b1R obiegach).</summary>
+        bool WindowSolve(Vessel tgt, double Lc, int prof, int b1R, double insLat, double insLon, Vector3d n, double rp, double ra, double rT, double TI, double nT, double mu, double R,
+                         out double th0, out double dv, out double tEnd)
+        {
+            CelestialBody b = vessel.mainBody;
+            double now = Planetarium.GetUniversalTime();
+            Vector3d pIns = (b.GetWorldSurfacePosition(insLat, insLon + (Lc + RdvAscT - now) * 360.0 / b.rotationPeriod, 0) - b.position).normalized;
+            Vector3d pT = RelPos(tgt.orbit, Lc + RdvAscT).normalized;
+            th0 = RdvPlanner.Wrap2Pi(RdvPlanner.SignedAngle(pIns, pT, n));
+            double th1 = th0 + nT * b1R * TI - 2 * Math.PI * b1R;
+            double dtB3 = (prof - 1) * TI + RdvAscT - b1R * TI;
+            double thU;
+            return !double.IsNaN(RdvPlanner.SolveAnyPhase(mu, th1, rp, ra, rT, dtB3, RdvStop, R + RdvRMinAlt, out dv, out tEnd, out thU));
         }
 
         static bool HasDockingPort(Vessel v)
@@ -245,30 +287,37 @@ namespace RSSBalancer
             FlightGlobals.fetch.SetVesselTarget(tgt, true);
             rdvTarget = tgt;
             double L, th, dv, td; int b3;
-            if (!FindRendezvousWindow(tgt, RdvWindowDays, out L, out b3, out th, out dv, out td))
+            // 1.61: profil zbliżania do wyboru w tym oknie (przycisk przelicza okno dla wybranego profilu)
+            RdvProfile sp = ProfileSpec(rdvProfile);
+            Func<string, DialogGUIBase> profBtn = id => { string pid = id; return new DialogGUIButton((pid == sp.id ? "● " : "") + ProfileButton(pid), () => { rdvProfile = pid; RendezvousWindowFor(tgt); }, 128f, 24f, true); };
+            var profRow = new DialogGUIHorizontalLayout(Array.ConvertAll(RdvProfileIds, x => profBtn(x)));
+            if (!FindRendezvousWindow(tgt, sp, out L, out b3, out th, out dv, out td))
             {
-                FlightLogger.Event("Spotkanie: brak okna w " + RdvWindowDays + " dobach dla „" + tgt.vesselName + "”");
-                PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), "RSSBalancerRdvWindow", "Spotkanie na orbicie",
-                    "W ciągu " + RdvWindowDays + " dób nie ma okna na spotkanie z „" + tgt.vesselName + "” (orbita celu ma ślad prawie powtarzalny – faza się nie przesuwa). Zmień wysokość celu o kilka km i spróbuj ponownie.", "OK", false, HighLogic.UISkin);
-                launchHoldUT = double.NaN; Stop();
+                FlightLogger.Event("Spotkanie: brak okna w " + sp.maxDays + " dobach dla „" + tgt.vesselName + "” (profil " + sp.id + ")");
+                string why = sp.firstOnly ? "Profil krótki pasuje tylko wtedy, gdy w chwili startu cel jest niedaleko przed nami – w " + sp.maxDays + " dobach takiego okna nie ma. Wybierz inny profil."
+                    : "Orbita celu ma ślad prawie powtarzalny – faza się nie przesuwa. Wybierz inny profil albo zmień wysokość celu o kilka km.";
+                PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    new MultiOptionDialog("RSSBalancerRdvWindow", "Profil: " + sp.label + "\n\nW ciągu " + sp.maxDays + " dób nie ma okna na spotkanie z „" + tgt.vesselName + "”. " + why,
+                        "Spotkanie na orbicie", HighLogic.UISkin, 560f, profRow, new DialogGUIButton("Anuluj", () => { launchHoldUT = double.NaN; Stop(); })), false, HighLogic.UISkin);
                 return;
             }
             rdvB3Orbit = b3;
             double now = Planetarium.GetUniversalTime();
             CelestialBody b = vessel.mainBody;
-            RdvPlan = MakePlan(tgt, L, b3, th, dv, td);
+            RdvPlan = MakePlan(tgt, L, b3, th, dv, td, sp);
             string budget = ""; int verdict = 0;
             if (Tun.D("rdv.check") > 0) verdict = RdvBudget(tgt, dv, out budget);
             string msg = "Cel: „" + tgt.vesselName + "” " + (tgt.orbit.PeA / 1000).ToString("F0", Inv) + " × " + (tgt.orbit.ApA / 1000).ToString("F0", Inv) + " km, " + tgt.orbit.inclination.ToString("F1", Inv) + "°.\n\n" +
                          "Najbliższe okno: start za " + KSPUtil.PrintTimeCompact(L - now, false) + " (ok. " + HourText(SolarTimeAt(b, vessel.latitude, vessel.longitude, L)) + " czasu słonecznego Bajkonuru).\n" +
-                         "Profil " + (b3 == RdvB3Orbit1 ? "jednodobowy (jak 7K-T): manewry na 4. i 5. okrążeniu, zbliżenie na 17." : "dwudobowy: manewry na 4. i 5. okrążeniu, zbliżenie na 33.") + "\n" +
+                         "Profil " + sp.label + "\n" +
+                         "W tym oknie: impuls 1 na " + (sp.b1Revs + 1) + ". okrążeniu, zbliżenie na " + b3 + ". okrążeniu.\n" +
                          "Cel w chwili wstawienia " + (th * 180 / Math.PI).ToString("F0", Inv) + "° przed nami, manewry ok. " + dv.ToString("F0", Inv) + " m/s, dokowanie ok. " + (td / 3600).ToString("F1", Inv) + " h po starcie.\n\n" +
                          "Orbita wstawienia " + rdvInsPeKm.ToString("F0", Inv) + " × " + rdvInsApKm.ToString("F0", Inv) + " km.\n" + budget +
                          (rdvWindowOnly ? "\n\nTYLKO WARP: zatrzymam czas " + WindowLeadMin().ToString("F0", Inv) + " min przed oknem i zakończę program – nic nie odpalę." +
                                           (verdict == 2 ? "\n(Bilans: dolot niemożliwy – sprawdź rakietę przed startem.)" : verdict == 1 ? "\n(Bilans: statkowi zabraknie na powrót.)" : "")
                          : verdict == 2 ? "\n\nDOLOT NIEMOŻLIWY – rakieta jest za słaba na ten cel." : verdict == 1 ? "\n\nUWAGA: statkowi zabraknie paliwa na powrót. Lecieć mimo to?" : "\n\nPrzyspieszyć czas do okna startowego?");
             if (rdvWindowOnly) verdict = 0;
-            FlightLogger.Event("Spotkanie: okno za " + KSPUtil.PrintTimeCompact(L - now, false) + ", profil B3 na " + b3 + ". okr., faza " + (th * 180 / Math.PI).ToString("F1", Inv) + "°, Δv ≈ " + dv.ToString("F0", Inv) + " m/s");
+            FlightLogger.Event("Spotkanie: okno za " + KSPUtil.PrintTimeCompact(L - now, false) + ", profil " + sp.id + " (impuls 1 na " + (sp.b1Revs + 1) + ". okr.), B3 na " + b3 + ". okr., faza " + (th * 180 / Math.PI).ToString("F1", Inv) + "°, Δv ≈ " + dv.ToString("F0", Inv) + " m/s");
             launchHoldUT = double.PositiveInfinity;
             double Lc = L;
             Callback go = () =>
@@ -290,17 +339,80 @@ namespace RSSBalancer
                 : verdict == 1 ? new DialogGUIBase[] { new DialogGUIButton("Leć mimo to (bez paliwa na powrót)", go), new DialogGUIButton("Anuluj", cancel) }
                 : new DialogGUIBase[] { new DialogGUIButton(rdvWindowOnly ? "Tak – tylko przyspiesz" : "Tak – przyspiesz do okna", go), new DialogGUIButton("Anuluj", cancel) };
             if (verdict == 2) FlightLogger.Event("Spotkanie: dolot niemożliwy – start odwołany");
+            var items = new List<DialogGUIBase> { profRow };
+            items.AddRange(btns);
             PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new MultiOptionDialog("RSSBalancerRdvWindow", msg, "Spotkanie na orbicie", HighLogic.UISkin, btns), false, HighLogic.UISkin);
+                new MultiOptionDialog("RSSBalancerRdvWindow", msg, "Spotkanie na orbicie", HighLogic.UISkin, 560f, items.ToArray()), false, HighLogic.UISkin);
+        }
+
+        /// <summary>1.61: profil zbliżania. „historyczny” = profil zapisany dla tej rakiety (rdv.historicalProfile we wzorcu).</summary>
+        RdvProfile ProfileSpec(string id)
+        {
+            string pid = (id ?? "").Trim().ToLowerInvariant();
+            if (pid == "") pid = (Tun.S("rdv.profile") ?? "historyczny").Trim().ToLowerInvariant();
+            string eff = pid;
+            if (pid == "historyczny")
+            {
+                eff = (Tun.S("rdv.historicalProfile") ?? "doba").Trim().ToLowerInvariant();
+                if (eff != "krotki" && eff != "minimum") eff = "doba";
+            }
+            var sp = new RdvProfile { id = pid };
+            switch (eff)
+            {
+                case "krotki":
+                {
+                    // radziecki krótki (Sojuz-TMA/MS): impuls 1 na 2. okrążeniu, zbliżenie na 4. (≈ 6 h)
+                    var orbs = new List<int>();
+                    foreach (string x in (Tun.S("rdv.fastOrbits") ?? "4,5,6").Split(',', ';', ' ')) { int o; if (int.TryParse(x.Trim(), out o) && o >= 2) orbs.Add(o); }
+                    if (orbs.Count == 0) orbs.Add(4);
+                    orbs.Sort();
+                    sp.b1Revs = Math.Max(0, Tun.I("rdv.fastB1Revs"));
+                    for (int i = 0; i < orbs.Count; i++) if (orbs[i] <= sp.b1Revs + 1) orbs[i] = sp.b1Revs + 2;
+                    sp.orbits = orbs.ToArray(); sp.firstOnly = true; sp.ru = "КОРОТК.";
+                    sp.maxDays = Math.Max(RdvWindowDays, Tun.I("rdv.fastWindowDays"));
+                    sp.label = "krótki radziecki: impuls 1 na " + (sp.b1Revs + 1) + ". okrążeniu, zbliżenie na " + string.Join("/", Array.ConvertAll(sp.orbits, x => x.ToString())) +
+                               ". (ok. " + (sp.orbits[0] * 1.5 + 0.5).ToString("F0", Inv) + " h)";
+                    break;
+                }
+                case "minimum":
+                {
+                    // minimum Δv: najtańsze okno w rdv.windowDays, zbliżenie na dowolnym okrążeniu do rdv.minOrbitMax
+                    var orbs = new List<int>();
+                    for (int o = RdvB1Revs + 2; o <= Math.Max(RdvB1Revs + 2, Tun.I("rdv.minOrbitMax")); o++) orbs.Add(o);
+                    sp.b1Revs = RdvB1Revs; sp.orbits = orbs.ToArray(); sp.minDv = true; sp.ru = "МИН ΔV"; sp.maxDays = RdvWindowDays;
+                    sp.label = "minimum Δv: najtańsze okno w " + RdvWindowDays + " dobach, zbliżenie na dowolnym okrążeniu do " + orbs[orbs.Count - 1] + ".";
+                    break;
+                }
+                default:
+                    sp.b1Revs = RdvB1Revs; sp.orbits = new[] { RdvB3Orbit1, RdvB3Orbit2 }; sp.ru = "1 СУТ"; sp.maxDays = RdvWindowDays;
+                    sp.label = "jednodobowy radziecki (7K-T): manewry na " + (RdvB1Revs + 1) + ". i " + (RdvB1Revs + 2) + ". okrążeniu, zbliżenie na " + RdvB3Orbit1 +
+                               ". (dwudobowy na " + RdvB3Orbit2 + ". gdy jednodobowe okno dużo później)";
+                    break;
+            }
+            if (pid == "historyczny") sp.label = "historyczny dla tej rakiety → " + sp.label;
+            return sp;
+        }
+
+        static string ProfileButton(string id)
+        {
+            switch (id)
+            {
+                case "krotki": return "Krótki radziecki";
+                case "doba": return "Jednodobowy radziecki";
+                case "minimum": return "Minimum Δv";
+                default: return "Historyczny";
+            }
         }
 
         public static double WindowLeadMin() { return Math.Max(0, Tun.D("rdv.windowLeadMin")); }
 
-        WindowPlan MakePlan(Vessel tgt, double L, int b3, double th, double dv, double td)
+        WindowPlan MakePlan(Vessel tgt, double L, int b3, double th, double dv, double td, RdvProfile sp)
         {
             return new WindowPlan
             {
-                target = tgt, L = L, b3 = b3, oneDay = b3 == RdvB3Orbit1, phaseDeg = th * 180 / Math.PI, dv = dv, tDock = td,
+                target = tgt, L = L, b3 = b3, oneDay = b3 == RdvB3Orbit1,
+                b1Revs = sp.b1Revs, profile = sp.id,
+                profileRu = sp.minDv || sp.firstOnly ? sp.ru : b3 == RdvB3Orbit1 ? "1 СУТ" : b3 == RdvB3Orbit2 ? "2 СУТ" : sp.ru, phaseDeg = th * 180 / Math.PI, dv = dv, tDock = td,
                 padLat = vessel.latitude, padLon = vessel.longitude, insLat = vessel.latitude + RdvInsDLat, insLon = vessel.longitude + RdvInsDLon,
                 ascT = RdvAscT, insPe = rdvInsPeKm, insAp = rdvInsApKm, computed = Planetarium.GetUniversalTime()
             };
@@ -331,8 +443,9 @@ namespace RSSBalancer
                 if (vessel == null || tgt.mainBody != vessel.mainBody) return false;
                 TargetInsertion(tgt, vessel.mainBody, out rdvInsPeKm, out rdvInsApKm);
                 double L, th, dv, td; int b3;
-                if (!FindRendezvousWindow(tgt, RdvWindowDays, out L, out b3, out th, out dv, out td)) return false;
-                plan = MakePlan(tgt, L, b3, th, dv, td);
+                RdvProfile sp = ProfileSpec(rdvProfile);
+                if (!FindRendezvousWindow(tgt, sp, out L, out b3, out th, out dv, out td)) return false;
+                plan = MakePlan(tgt, L, b3, th, dv, td, sp);
                 return true;
             }
             finally { vessel = keepV; rdvInsPeKm = keepPe; rdvInsApKm = keepAp; }
@@ -394,7 +507,7 @@ namespace RSSBalancer
                                            Vector3d.Cross(RelPos(to, Planetarium.GetUniversalTime()), RelVel(to, Planetarium.GetUniversalTime())));
             rdv = relInc > RdvPlaneMin ? RDV.Plane : RDV.B1;      // drobną różnicę wyrówna MechJeb przy zbliżaniu
             rdvBurnUT = double.NaN;
-            string s = "Spotkanie z „" + tgt.vesselName + "”: profil " + (rdvB3Orbit == RdvB3Orbit1 ? "jednodobowy" : "dwudobowy") + ", różnica płaszczyzn " + relInc.ToString("F3", Inv) + "°";
+            string s = "Spotkanie z „" + tgt.vesselName + "”: profil " + (rdvB3Orbit == RdvB3Orbit1 ? "jednodobowy" : rdvB3Orbit == RdvB3Orbit2 ? "dwudobowy" : "zbliżenie na " + rdvB3Orbit + ". okrążeniu") + ", różnica płaszczyzn " + relInc.ToString("F3", Inv) + "°";
             FlightLogger.Event(s);
             return s;
         }

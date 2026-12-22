@@ -79,6 +79,12 @@ namespace RSSBalancer
             A("Spotkanie", "rdv.transferReplanSec", "600", "s", "Hohmann pod cel przeliczany jeszcze raz z bieżącej orbity tyle przed impulsem (orbita mogła się zmienić od planu, np. RCS przy obrotach); 0 = bez");
             A("Spotkanie", "rdv.rcsCoastOff", "1", "", "1 = RCS wyłączony w czasie czekania na impuls (obroty z RCS przesuwają orbitę), jeśli koła reakcyjne same dają radę; wraca przy impulsie, zbliżaniu i dokowaniu");
             A("Spotkanie", "rdv.rcsCoastMaxTurnSec", "120", "s", "… „dają radę” = obrót o 180° samymi kołami krócej niż tyle");
+            A("Spotkanie", "rdv.profile", "historyczny", "", "profil zbliżania wybrany na starcie w oknie: historyczny | krotki | doba | minimum (w oknie startowym można zmienić)");
+            A("Spotkanie", "rdv.historicalProfile", "doba", "", "„historyczny” dla tej rakiety (wzorzec w PluginData/Rakiety): doba | krotki | minimum");
+            A("Spotkanie", "rdv.fastB1Revs", "1", "obiegi", "profil krótki: impuls 1 po tylu obiegach od wstawienia (1 → 2. okrążenie)");
+            A("Spotkanie", "rdv.fastOrbits", "4,5,6", "", "profil krótki: okrążenia zbliżenia do wyboru (4 ≈ 6 h od startu, jak Sojuz-TMA/MS)");
+            A("Spotkanie", "rdv.fastWindowDays", "45", "doby", "profil krótki: jak daleko szukać okna (pasuje tylko, gdy cel jest tuż przed nami)");
+            A("Spotkanie", "rdv.minOrbitMax", "50", "okrążenie", "profil minimum Δv: najpóźniejsze okrążenie zbliżenia, jakie rozważamy");
             A("Spotkanie", "rdv.matchMaxKm", "40", "km", "wyrównanie prędkości tylko, gdy statek będzie bliżej celu; dalej program staje zamiast psuć orbitę; 0 = bez limitu");
             A("Spotkanie", "rdv.phasingMinKm", "195", "km", "orbita fazująca nie niżej");
             A("Spotkanie", "rdv.windowDays", "30", "doby", "jak daleko szukać okna startowego");

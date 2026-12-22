@@ -499,7 +499,7 @@ namespace RSSBalancer
             GUI.DrawTexture(amb, SovietSkin.Amber);
             string l1 = tgt == null ? "ЦЕЛЬ: НЕТ (ВЫБЕРИТЕ ЦЕЛЬ В KSP ИЛИ ◄ ►)" :
                         "ЦЕЛЬ «" + Short(tgt.vesselName) + "»  " + (tgt.orbit.PeA / 1000).ToString("F0", Inv) + "×" + (tgt.orbit.ApA / 1000).ToString("F0", Inv) + " КМ  i " + tgt.orbit.inclination.ToString("F2", Inv) + "°  T " + (tgt.orbit.period / 60).ToString("F1", Inv) + " МИН";
-            string l2 = plan != null ? "ПУСК " + UtText(plan.L) + "  ПРОФИЛЬ " + (plan.oneDay ? "1 СУТ" : "2 СУТ") + "  СБЛИЖ. " + plan.b3 + "-Й ВИТОК" : planMsg.Length > 0 ? planMsg : "ОКНО НЕ РАССЧИТАНО";
+            string l2 = plan != null ? "ПУСК " + UtText(plan.L) + "  ПРОФИЛЬ " + plan.profileRu + "  СБЛИЖ. " + plan.b3 + "-Й ВИТОК" : planMsg.Length > 0 ? planMsg : "ОКНО НЕ РАССЧИТАНО";
             string l3 = plan != null ? "ФАЗА " + plan.phaseDeg.ToString("F0", Inv) + "°  ΔV МАНЁВРОВ " + plan.dv.ToString("F0", Inv) + " М/С  СТЫКОВКА Т+" + (plan.tDock / 3600).ToString("F1", Inv) + " Ч" : "";
             string l4 = warpMsg.Length > 0 ? warpMsg : (run != null && run.Active ? "ПРОГРАММА: " + run.LastMessage.Replace("\n", " · ") : "");
             SovietSkin.Glow(new Rect(amb.x + 10, amb.y + 6, amb.width - 18, 18), l1, sAmber);

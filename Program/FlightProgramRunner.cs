@@ -214,6 +214,7 @@ namespace RSSBalancer
             LoadRendezvousSettings(p.node);
             rdv = RDV.None; rdvTarget = null; rdvB3Orbit = RdvB3Orbit1; rdvEngineAt = double.NaN; blk = null; blkB1UT = double.NaN; blkDocking = false; blkStopPending = false; rdvB3Plan = double.NaN; RendezvousInfo = ""; sepPayloadUT = double.NaN;
             RdvPlan = null;
+            rdvProfile = "";
             rdvWindowOnly = p.node != null && (p.node.GetValue("windowOnly") ?? "").Split(new[] { "//" }, StringSplitOptions.None)[0].Trim() == "1";
             if (rdvWindowOnly && vessel.situation != Vessel.Situations.PRELAUNCH && vessel.situation != Vessel.Situations.LANDED)
             { LastMessage = "Tylko warp do okna działa na wyrzutni."; FlightLogger.Event("Tylko warp: statek nie stoi na wyrzutni"); Running = null; Current = -1; return; }
