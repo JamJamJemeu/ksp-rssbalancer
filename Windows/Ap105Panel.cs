@@ -20,7 +20,7 @@ namespace RSSBalancer
     public class Ap105Panel : MonoBehaviour
     {
         private const int WindowId = 0x52415035;
-        private const float W = 760f, H = 600f;
+        private const float W = 760f, H = 664f;
         private static readonly WindowPrefs P = new WindowPrefs("Autopilot АП-105 (MiG-105)", "ap105.cfg", new Rect(160, 60, W, H), false);
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -34,7 +34,9 @@ namespace RSSBalancer
         private const float SetY = 444;
         private static readonly int[] Banks = { 10, 20, 30 };
 
-        private static string progTakeoff = "MiG105_start.cfg", progCircuit = "MiG105_krag.cfg", progJoin = "MiG105_zachod.cfg";
+        private static string progTakeoff = "Samolot_start.cfg", progCircuit = "Samolot_krag.cfg", progJoin = "Samolot_zachod.cfg";   // 1.67: programy ogólne (samolot i lotnisko z okna)
+        private static string vehSel = "";               // nazwa profilu wybranego ręcznie ("" = АВТО)
+        private static bool airportsLoaded;
         private static string autoShowParts = "MiG105";
         private static int bankSel = 2;
         private static float scale = 1f;                  // skala okna (uchwyt w prawym dolnym rogu, jak telemetria i mapa)
@@ -64,6 +66,11 @@ namespace RSSBalancer
             if ((s = P.Get("progCircuit")) != null) progCircuit = s.Trim();
             if ((s = P.Get("progJoin")) != null) progJoin = s.Trim();
             if ((s = P.Get("autoShowParts")) != null) autoShowParts = s.Trim();
+            // 1.67: dawne programy MiG-a (na sztywno MiG105 + Jubilejnyj) → ogólne, z wyborem samolotu i lotniska w oknie
+            if (progTakeoff == "MiG105_start.cfg") progTakeoff = "Samolot_start.cfg";
+            if (progCircuit == "MiG105_krag.cfg") progCircuit = "Samolot_krag.cfg";
+            if (progJoin == "MiG105_zachod.cfg") progJoin = "Samolot_zachod.cfg";
+            if ((s = P.Get("vehicle")) != null) vehSel = s.Trim();
             int b; if (int.TryParse(P.Get("bank"), out b)) bankSel = Mathf.Clamp(b, 0, Banks.Length - 1);
             float sc; if (float.TryParse(P.Get("scale"), NumberStyles.Float, Inv, out sc)) scale = Mathf.Clamp(sc, MinScale, MaxScale);
             string lg = P.Get("lang"); if (lg == "pl" || lg == "ru") lang = lg;
@@ -74,6 +81,7 @@ namespace RSSBalancer
         {
             P.Set("progTakeoff", progTakeoff); P.Set("progCircuit", progCircuit); P.Set("progJoin", progJoin);
             P.Set("autoShowParts", autoShowParts); P.Set("bank", bankSel.ToString(Inv)); P.Set("lang", lang);
+            P.Set("vehicle", vehSel);
             P.Set("scale", scale.ToString("F3", Inv));
             if (write) P.Save();
         }
@@ -85,6 +93,14 @@ namespace RSSBalancer
         private void Update()
         {
             Resize();
+            if (VehicleProfile.CheckReload()) Say(L("ПРОФИЛИ ОБНОВЛЕНЫ", "PROFILE PRZEŁADOWANE"));
+            // wybór ręczny po nazwie (przetrwa przeładowanie plików i restart)
+            if (vehSel.Length > 0 && (VehicleProfile.Selected == null || !string.Equals(VehicleProfile.Selected.name, vehSel, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (VehicleProfile.List.Count == 0) VehicleProfile.Reload();
+                VehicleProfile.Selected = VehicleProfile.List.Find(x => string.Equals(x.name, vehSel, StringComparison.OrdinalIgnoreCase));
+            }
+            else if (vehSel.Length == 0) VehicleProfile.Selected = null;
             Vessel v = FlightGlobals.ActiveVessel;
             if (v != lastVessel)
             {
@@ -255,6 +271,16 @@ namespace RSSBalancer
             FlightProgramRunner run = FlightProgramRunner.Instance;
             if (run == null) { Say(L("НЕТ ПРОГРАММЫ ПОЛЁТА", "BRAK PROGRAMU LOTU")); return; }
             ApOff(false);
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v != null && v.LandedOrSplashed)
+            {
+                // start z ziemi: lotnisko = to, na którym samolot stoi (najbliższe, do 6 km)
+                Airports.Airport near = NearestAirport(v);
+                if (near == null || Airports.GreatCircleM(v.latitude, v.longitude, near.Lat, near.Lon) > Math.Max(6000, near.length))
+                { Say(L("НЕ НА АЭРОДРОМЕ – ВЫБЕРИ ПОЛОСУ", "NIE NA LOTNISKU – BRAK PASA W POBLIŻU")); return; }
+                if (near != Airports.Selected) Airports.Select(near);
+            }
+            else if (Airports.Selected == null) { Say(L("ВЫБЕРИ АЭРОДРОМ", "WYBIERZ LOTNISKO")); return; }
             string r = run.BeginFile(file);
             Say(r.Length == 0 ? what : L("ОШИБКА: ", "BŁĄD: ") + r);
         }
@@ -386,12 +412,79 @@ namespace RSSBalancer
                 l2 = Time.realtimeSinceStartup - msgT < 8 && msg.Length > 0 ? msg :
                      L("V ", "V ") + ias.ToString("0", Inv) + L(" КМ/Ч  H ", " KM/H  H ") + alt.ToString("0", Inv) + L(" М  VY ", " M  VY ") + vs.ToString("+0.0;-0.0", Inv) + L(" М/С  ТЯГА ", " M/S  CIĄG ") + ThrustPct(v).ToString("0", Inv) + "%";
             }
-            PanelArt.Status(new Rect(30, 538, 700, 44), Fit(l1.ToUpperInvariant(), 13, 680), Fit((l2 ?? "").ToUpperInvariant(), 13, 680));
+            PanelArt.Status(new Rect(30, 605, 700, 44), Fit(l1.ToUpperInvariant(), 13, 680), Fit((l2 ?? "").ToUpperInvariant(), 13, 680));
+            Selectors(v, prog);
             Rect grip = new Rect(W - 24, H - 24, 20, 20);
             if (SovietSkin.Grip != null) GUI.DrawTexture(grip, SovietSkin.Grip);
             if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && grip.Contains(Event.current.mousePosition))
             { resizing = true; Event.current.Use(); }
             GUI.DragWindow(new Rect(0, 0, W, 10));
+        }
+
+        private static readonly Color Amber = new Color(1f, 0.68f, 0.13f);
+
+        private static List<Airports.Airport> SortedAirports(Vessel v)
+        {
+            if (!airportsLoaded || Airports.List.Count == 0) { Airports.Refresh(); airportsLoaded = true; }
+            var l = new List<Airports.Airport>(Airports.List);
+            if (v != null) l.Sort((a, b) => Airports.GreatCircleM(v.latitude, v.longitude, a.Lat, a.Lon).CompareTo(Airports.GreatCircleM(v.latitude, v.longitude, b.Lat, b.Lon)));
+            return l;
+        }
+
+        private static Airports.Airport NearestAirport(Vessel v)
+        {
+            List<Airports.Airport> l = SortedAirports(v);
+            return l.Count > 0 ? l[0] : null;
+        }
+
+        /// <summary>1.67: wybór samolotu (АВТО = rozpoznanie po nazwie statku/częściach, inaczej szacunek) i lotniska.</summary>
+        private void Selectors(Vessel v, bool prog)
+        {
+            // --- САМОЛЁТ
+            VehicleProfile cur = VehicleProfile.ForVessel(v);
+            string vt = VehicleProfile.Selected == null ? L("АВТО: ", "AUTO: ") + (cur.file.Length > 0 ? cur.name : L("ОЦЕНКА", "SZACUNEK")) : cur.name;
+            PanelArt.Text(38, 559, Fit(vt.Replace('_', ' ').ToUpperInvariant(), 12, 206), 12, Amber, 0, 1.2f);
+            int n = VehicleProfile.List.Count, idx = VehicleProfile.Selected == null ? -1 : VehicleProfile.List.IndexOf(VehicleProfile.Selected);
+            int step = 0;
+            if (Ap28Skin.Rock(new Rect(256, 555, 20, 22), "◄", false)) step = -1;
+            if (Ap28Skin.Rock(new Rect(278, 555, 20, 22), "►", false)) step = 1;
+            if (step != 0 && !prog)
+            {
+                idx += step;                                    // −1 = АВТО, potem profile z plików
+                if (idx < -1) idx = n - 1; if (idx >= n) idx = -1;
+                vehSel = idx < 0 ? "" : VehicleProfile.List[idx].name;
+                VehicleProfile.Selected = idx < 0 ? null : VehicleProfile.List[idx];
+                Save();
+                Say(idx < 0 ? L("САМОЛЁТ: АВТО", "SAMOLOT: AUTO") : L("САМОЛЁТ: ", "SAMOLOT: ") + vehSel);
+            }
+            PanelArt.Lamp(new Vector2(325, 552), 8, "green", VehicleProfile.Selected == null);
+            if (PanelArt.RoundButton(new Vector2(325, 568), 20, false, !prog)) { vehSel = ""; VehicleProfile.Selected = null; Save(); Say(L("САМОЛЁТ: АВТО", "SAMOLOT: AUTO")); }
+            if (PanelArt.RoundButton(new Vector2(368, 568), 20, false, !prog))
+            {
+                if (cur.file.Length > 0) Say(L("ПРОФИЛЬ УЖЕ ЕСТЬ: ", "PROFIL JUŻ JEST: ") + cur.file);
+                else
+                {
+                    string r = VehicleProfile.WriteFile(v, cur);
+                    Say(r.StartsWith("!") ? r.Substring(1) : L("ПРОФИЛЬ ЗАПИСАН: ", "ZAPISANO PROFIL: ") + System.IO.Path.GetFileName(r));
+                    FlightLogger.Event("АП-105: profil samolotu – " + (r.StartsWith("!") ? r.Substring(1) : r) + " (" + cur.estimateInfo + ")");
+                }
+            }
+            // --- АЭРОДРОМ
+            List<Airports.Airport> al = SortedAirports(v);
+            Airports.Airport sel = Airports.Selected;
+            string at = sel == null ? L("НЕ ВЫБРАН", "NIE WYBRANO") :
+                        sel.name + "  " + (Airports.GreatCircleM(v.latitude, v.longitude, sel.Lat, sel.Lon) / 1000).ToString("0", Inv) + L(" КМ", " KM");
+            PanelArt.Text(413, 559, Fit(at.ToUpperInvariant(), 12, 236), 12, Amber, 0, 1.2f);
+            int ai = sel != null ? al.IndexOf(sel) : -1, astep = 0;
+            if (Ap28Skin.Rock(new Rect(661, 555, 20, 22), "◄", false)) astep = -1;
+            if (Ap28Skin.Rock(new Rect(683, 555, 20, 22), "►", false)) astep = 1;
+            if (astep != 0 && al.Count > 0 && !prog)
+            {
+                ai = ai < 0 ? 0 : (ai + astep + al.Count) % al.Count;
+                Airports.Select(al[ai]); Say(L("АЭРОДРОМ: ", "LOTNISKO: ") + al[ai].name);
+            }
+            if (PanelArt.RoundButton(new Vector2(728, 568), 20, false, !prog && al.Count > 0))
+            { Airports.Select(al[0]); Say(L("БЛИЖАЙШИЙ: ", "NAJBLIŻSZE: ") + al[0].name); }
         }
 
         private static string Fit(string s, float size, float w)

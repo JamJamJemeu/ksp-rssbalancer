@@ -136,7 +136,7 @@ namespace RSSBalancer
         static bool IsSettingKey(string k) { return k.IndexOf('.') > 0 && !k.StartsWith("thrust.", StringComparison.OrdinalIgnoreCase); }
 
         /// <summary>Wczytuje ustawienia: domyślne → Ustawienia.cfg → plik programu → rakiety.cfg (węzeł RAKIETA statku). Zwraca opis zmienionych.</summary>
-        public static string Load(ConfigNode program, ConfigNode ship = null, ConfigNode template = null)
+        public static string Load(ConfigNode program, ConfigNode ship = null, ConfigNode template = null, ConfigNode vehicle = null)
         {
             vals.Clear(); cacheD.Clear(); Extra.Clear();
             var changed = new List<string>();
@@ -150,6 +150,9 @@ namespace RSSBalancer
                 }
             }
             catch (Exception e) { Debug.Log("[RSSBalancer] Ustawienia.cfg: " + e.Message); }
+            // 1.67: profil samolotu (PluginData/Vehicles, np. pat.alt = 500) – przed programem: program ma pierwszeństwo
+            if (vehicle != null)
+                foreach (ConfigNode.Value v in vehicle.values) if (v.name.IndexOf('.') > 0 && (IsSettingKey(v.name) || byKey.ContainsKey(v.name))) Put(v.name, v.value, "profil samolotu", changed);
             if (program != null)
             {
                 foreach (ConfigNode.Value v in program.values) if (IsSettingKey(v.name) || byKey.ContainsKey(v.name)) Put(v.name, v.value, "program", changed);

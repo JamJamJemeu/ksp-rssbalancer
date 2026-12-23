@@ -157,7 +157,15 @@ namespace RSSBalancer
             }
             {
                 bool vf; string vn = p.node != null ? p.node.GetValue("vehicle") : null;
-                VehicleProfile.Current = VehicleProfile.Find(vn, out vf);
+                // 1.67: „vehicle = wybrany” – samolot wybrany w oknie АП-105 albo rozpoznany (po nazwie/częściach), inaczej szacunek
+                if (vn != null && vn.Split(new[] { "//" }, StringSplitOptions.None)[0].Trim().ToLowerInvariant() == "wybrany")
+                {
+                    VehicleProfile.CheckReload();
+                    VehicleProfile.Current = VehicleProfile.ForVessel(vessel); vf = true;
+                    FlightLogger.Event("Program lotu: samolot „" + VehicleProfile.Current.name + "”" + (VehicleProfile.Current.file.Length > 0 ? " (" + VehicleProfile.Current.file + ")" : "") +
+                                       (VehicleProfile.Current.estimateInfo.Length > 0 ? " – " + VehicleProfile.Current.estimateInfo : ""));
+                }
+                else VehicleProfile.Current = VehicleProfile.Find(vn, out vf);
                 if (!vf) { LastMessage = "Brak profilu statku „" + vn.Trim() + "” w PluginData/Vehicles – używam Burana."; FlightLogger.Event("Program lotu: " + LastMessage); }
                 else if (!string.IsNullOrEmpty(vn)) FlightLogger.Event("Program lotu: profil statku „" + VehicleProfile.Current.name + "” (" + VehicleProfile.Current.file + ")");
             }
@@ -209,7 +217,7 @@ namespace RSSBalancer
             Debug.Log("[RSSBalancer] Program lotu: start " + p.name);
             ConfigNode shipNode = FlightPrograms.SavedShipNode(vessel != null ? vessel.vesselName : null);
             RocketTemplates.RocketDef tdef = RocketTemplates.ByName(shipNode != null ? shipNode.GetValue("template") : null);
-            string tunInfo = Tun.Load(p.node, shipNode, tdef != null ? tdef.node : null);
+            string tunInfo = Tun.Load(p.node, shipNode, tdef != null ? tdef.node : null, VehicleProfile.Current != null ? VehicleProfile.Current.node : null);
             if (tunInfo.Length > 0) FlightLogger.Event(tunInfo);
             LoadRendezvousSettings(p.node);
             rdv = RDV.None; rdvTarget = null; rdvB3Orbit = RdvB3Orbit1; rdvEngineAt = double.NaN; blk = null; blkB1UT = double.NaN; blkDocking = false; blkStopPending = false; rdvB3Plan = double.NaN; RendezvousInfo = ""; sepPayloadUT = double.NaN;

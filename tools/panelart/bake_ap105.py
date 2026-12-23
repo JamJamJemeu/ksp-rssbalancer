@@ -8,7 +8,7 @@ src = open(os.path.join(HERE, 'bake.py'), encoding='utf-8').read()
 exec(src[:src.index('async def main')])          # T, panel, frame, hsep, vsep, knob_marks, lv_labels, page, ru, SPR…
 from playwright.async_api import async_playwright
 
-W, H = 760, 600
+W, H = 760, 664
 FONT = "font-family:'DejaVu Sans Condensed','DejaVu Sans';font-weight:bold"
 WHITE = '#f2efe6'
 
@@ -95,9 +95,18 @@ def ap105():
         b += T(x, 432, 140, t, 9, 'left', gap=1.3)
     b += vsep(670, 424, 508)
     b += T(676, 499, 70, 'СИНХР.', 9, gap=1.3)
+    # wybór samolotu i lotniska (1.67)
+    b += blk(10, 528, 740, 62, None, wear='low')
+    b += T(30, 543, 120, 'САМОЛЁТ', 10, 'left', gap=1.8)
+    b += '<div class="sv-status" style="position:absolute;margin:0;left:30px;top:552px;width:222px;height:28px;min-height:0;padding:0"></div>'
+    b += T(305, 541, 40, 'АВТО', 9, gap=1.2) + T(346, 541, 44, 'ПРОФ.', 9, gap=1.2)
+    b += vsep(393, 536, 584)
+    b += T(405, 543, 120, 'АЭРОДРОМ', 10, 'left', gap=1.8)
+    b += '<div class="sv-status" style="position:absolute;margin:0;left:405px;top:552px;width:252px;height:28px;min-height:0;padding:0"></div>'
+    b += T(706, 541, 44, 'БЛИЖ.', 9, gap=1.2)
     # wyświetlacz
-    b += blk(10, 528, 740, 64, None, wear='low')
-    b += '<div class="sv-status" style="position:absolute;margin:0;left:30px;top:538px;width:700px;height:44px;min-height:0;padding:0"></div>'
+    b += blk(10, 596, 740, 62, None, wear='low')
+    b += '<div class="sv-status" style="position:absolute;margin:0;left:30px;top:605px;width:700px;height:44px;min-height:0;padding:0"></div>'
     return b
 
 # ------------------------------------------------------------------ tarcze (SVG)

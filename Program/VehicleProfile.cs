@@ -44,6 +44,10 @@ namespace RSSBalancer
         public bool thrustLineFix = true;                           // moment ciągu przez środek masy (gondole AL-31 OK-GLI)
         public string foldAnim = "";                                // animacja składanych skrzydeł – przed startem rozłożone (czas animacji 0)
         public string file = "";
+        public string[] parts = new string[0];                      // 1.67: autorozpoznanie – początki nazw części (np. MiG105)
+        public string craft = "";                                   // 1.67: autorozpoznanie – dokładna nazwa statku (pierwszeństwo przed częściami)
+        public ConfigNode node;                                     // węzeł z pliku – klucze z kropką (pat.alt, pat.bank…) idą do ustawień programu
+        public string estimateInfo = "";                            // profil szacunkowy: skąd liczby
 
         public static readonly VehicleProfile Default = new VehicleProfile();
         public static readonly List<VehicleProfile> List = new List<VehicleProfile>();
@@ -100,8 +104,11 @@ namespace RSSBalancer
 
         public static VehicleProfile FromNode(ConfigNode n, string file)
         {
-            VehicleProfile v = new VehicleProfile { file = file };
+            VehicleProfile v = new VehicleProfile { file = file, node = n };
             v.name = n.GetValue("name") ?? Path.GetFileNameWithoutExtension(file);
+            string cr = n.GetValue("craft"); if (cr != null) { int c1 = cr.IndexOf("//"); v.craft = (c1 >= 0 ? cr.Substring(0, c1) : cr).Trim(); }
+            string pp = n.GetValue("parts");
+            if (pp != null) { int c0 = pp.IndexOf("//"); if (c0 >= 0) pp = pp.Substring(0, c0); v.parts = pp.Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries); }
             v.stallEas = Num(n.GetValue("stallSpeed"), v.stallEas);
             v.stallMass = Num(n.GetValue("stallMass"), v.stallMass);
             Table(n, "entryAoA", ref v.aoaX, ref v.aoaY);
@@ -143,6 +150,20 @@ namespace RSSBalancer
 
         public static void Reload()
         {
+            string selName = Selected != null ? Selected.name : null, curName = Current != null && Current != Default ? Current.name : null;
+            ReloadFiles();
+            // edycja pliku w trakcie gry: wybrany i bieżący (lecący program) profil dostają nowe liczby od razu
+            if (selName != null) Selected = List.Find(x => string.Equals(x.name, selName, StringComparison.OrdinalIgnoreCase));
+            if (curName != null && Current.file.Length > 0)
+            {
+                VehicleProfile nv = List.Find(x => string.Equals(x.name, curName, StringComparison.OrdinalIgnoreCase));
+                if (nv != null) Current = nv;
+            }
+            sig = Signature();
+        }
+
+        private static void ReloadFiles()
+        {
             List.Clear();
             try
             {
@@ -167,6 +188,232 @@ namespace RSSBalancer
             if (List.Count == 0) Reload();
             foreach (VehicleProfile v in List) if (string.Equals(v.name, name, StringComparison.OrdinalIgnoreCase)) return v;
             found = false; return Default;
+        }
+
+        // ------------------------------------------------------------------ 1.67: wybór, autorozpoznanie, szacunek, pliki
+
+        /// <summary>Profil wybrany ręcznie w oknie АП-105 (null = autorozpoznanie).</summary>
+        public static VehicleProfile Selected;
+        private static string sig = "";
+        private static float nextCheck;
+
+        private static string Signature()
+        {
+            try
+            {
+                if (!Directory.Exists(Folder)) return "";
+                var sb = new System.Text.StringBuilder();
+                foreach (string f in Directory.GetFiles(Folder, "*.cfg")) sb.Append(f).Append(File.GetLastWriteTimeUtc(f).Ticks).Append(';');
+                return sb.ToString();
+            }
+            catch { return sig; }
+        }
+
+        /// <summary>Co 2 s: zmieniony/nowy plik w PluginData/Vehicles → przeładowanie (bez restartu KSP).</summary>
+        public static bool CheckReload()
+        {
+            if (Time.realtimeSinceStartup < nextCheck) return false;
+            nextCheck = Time.realtimeSinceStartup + 2f;
+            string s = Signature();
+            if (s == sig) return false;
+            bool first = sig.Length == 0 && List.Count == 0;
+            Reload();
+            if (!first) Debug.Log("[RSSBalancer] Profile samolotów przeładowane (" + List.Count + ")");
+            return !first;
+        }
+
+        /// <summary>Profil z pliku pasujący do statku: najwięcej części o nazwach zaczynających się od „parts”.</summary>
+        public static VehicleProfile Detect(Vessel v)
+        {
+            if (v == null) return null;
+            if (List.Count == 0) Reload();
+            foreach (VehicleProfile p in List)
+                if (p.craft.Length > 0 && string.Equals(p.craft, v.vesselName, StringComparison.OrdinalIgnoreCase)) return p;
+            VehicleProfile best = null; int bestN = 0;
+            foreach (VehicleProfile p in List)
+            {
+                if (p.parts.Length == 0) continue;
+                int n = 0;
+                foreach (Part pt in v.parts)
+                {
+                    string pn = pt.partInfo != null ? pt.partInfo.name.Replace('.', '_') : "";
+                    foreach (string pre in p.parts)
+                        if (pn.StartsWith(pre.Replace('.', '_'), StringComparison.OrdinalIgnoreCase)) { n++; break; }
+                }
+                if (n > bestN) { bestN = n; best = p; }
+            }
+            return best;
+        }
+
+        private static VehicleProfile estCache; private static Vessel estVessel; private static int estParts; private static float estT;
+
+        /// <summary>Profil dla statku: wybrany ręcznie, albo rozpoznany po częściach, albo szacunek z danych samolotu.</summary>
+        public static VehicleProfile ForVessel(Vessel v)
+        {
+            if (Selected != null) return Selected;
+            VehicleProfile d = Detect(v);
+            if (d != null) return d;
+            if (v == null) return Default;
+            if (estCache == null || estVessel != v || estParts != v.parts.Count || Time.realtimeSinceStartup - estT > 10f)
+            { estCache = Estimate(v); estVessel = v; estParts = v.parts.Count; estT = Time.realtimeSinceStartup; }
+            return estCache;
+        }
+
+        public const double EstAoA = 12;                            // kąt natarcia „przeciągnięcia” w szacunku [°] (MiG-105: 48 m/s – zgodne z lotem)
+
+        /// <summary>Siła nośna całego samolotu [kN] przy ciśnieniu dynamicznym q [Pa] i kącie natarcia [°] – liczona funkcjami
+        /// samego KSP (ModuleLiftingSurface.SetupCoefficients/GetLiftVector) dla każdej powierzchni nośnej, z jej ustawieniem
+        /// na statku. Siła nośna kadłubów bez modułu skrzydła (z kostek oporu) nie jest liczona – szacunek ostrożny.</summary>
+        public static double LiftKN(Vessel v, double aoaDeg, double qPa, double mach)
+        {
+            Vector3 nose = v.ReferenceTransform.up;
+            Vector3 up = (v.CoMD - v.mainBody.position).normalized;
+            Vector3 top = (up - nose * Vector3.Dot(up, nose));
+            if (top.sqrMagnitude < 1e-4f) top = -v.ReferenceTransform.forward;
+            top.Normalize();
+            float a = (float)(aoaDeg * Math.PI / 180);
+            Vector3 flow = nose * Mathf.Cos(a) - top * Mathf.Sin(a);         // samolot leci nosem, lekko „w dół” względem kadłuba = kąt natarcia +
+            Vector3 liftDir = top * Mathf.Cos(a) + nose * Mathf.Sin(a);
+            double L = 0;
+            foreach (Part p in v.parts)
+            {
+                if (p.ShieldedFromAirstream) continue;
+                foreach (ModuleLiftingSurface m in p.FindModulesImplementing<ModuleLiftingSurface>())
+                {
+                    try
+                    {
+                        Vector3 nVel, lv; float ld, ad;
+                        m.SetupCoefficients(flow * 100f, out nVel, out lv, out ld, out ad);
+                        Vector3 f = m.GetLiftVector(lv, ld, ad, qPa, (float)mach);
+                        L += Vector3.Dot(f, liftDir);
+                    }
+                    catch { }
+                }
+            }
+            return L;
+        }
+
+        /// <summary>Szacunek profilu z danych samolotu (masa, skrzydła, silniki, postawa na kołach) – liczby jak MiG-105, który latał.</summary>
+        public static VehicleProfile Estimate(Vessel v)
+        {
+            VehicleProfile e = new VehicleProfile();
+            double m = Math.Max(0.1, v.totalMass), W = m * 9.81;
+            double Lq = LiftKN(v, EstAoA, 1000.0, 0.2) / 1000.0;             // kN na Pa
+            double vst = Lq > 1e-6 ? Math.Sqrt(2 * (W / Lq) / 1.225) : 999;
+            vst = Math.Max(20, Math.Min(150, vst));
+            double thr = 0; bool air = false, rocket = false;
+            foreach (Part p in v.parts)
+                foreach (ModuleEngines en in p.FindModulesImplementing<ModuleEngines>())
+                {
+                    bool ab = en.propellants.Exists(x => x.name == "IntakeAir" || x.name == "IntakeAtm");
+                    bool solid = en.propellants.Exists(x => x.name == "SolidFuel");
+                    if (solid) continue;
+                    thr += en.maxThrust * (ab ? 1.0 : 0.0);
+                    air |= ab; rocket |= !ab;
+                }
+            double tw = thr / W;
+            e.name = "AUTO: " + v.vesselName;
+            e.file = "";
+            e.stallEas = Math.Round(vst, 1); e.stallMass = Math.Round(m, 2);
+            e.parts = new string[0];
+            e.powered = air && tw > 0.12;
+            if (e.powered) ApplyPoweredDefaults(e);
+            e.estimateInfo = "szacunek: masa " + m.ToString("F2", Inv) + " t, nośność " + (Lq * 1000).ToString("F3", Inv) + " kN/kPa przy " + EstAoA.ToString("F0", Inv) +
+                             "° → przeciągnięcie ≈ " + vst.ToString("F0", Inv) + " m/s EAS; silniki odrzutowe " + thr.ToString("F0", Inv) + " kN (T/W " + tw.ToString("F2", Inv) + ")" +
+                             (e.powered ? " → lot z silnikiem (jak MiG-105)" : " → szybowanie (jak Buran/OK-GLI)");
+            return e;
+        }
+
+        private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+        /// <summary>Liczby samolotu z silnikiem – z profilu MiG-105, który przeleciał krąg (23.12.2026).</summary>
+        public static void ApplyPoweredDefaults(VehicleProfile e)
+        {
+            e.steepDeg = 6; e.steepAim = -300; e.hacBank = 30;
+            e.appEas = 0; e.appEasK = 1.35; e.brakeEas = 999; e.belowPathDeg = 0;
+            e.flareH = 30; e.flareDeg = 1.5; e.flareTd = 450; e.flareFinal = 8; e.tdVs = 0.8; e.flareEasK = 1.18;
+            e.wheelBrakeV = Math.Round(0.75 * e.stallEas); e.gearH = 250;
+            e.patSpeedK = 1.6; e.patWidthPad = 2000; e.patUpwind = 1500; e.patBasePad = 1500; e.patPathLead = 25;
+            e.vrK = 1.05; e.rotDeg = 8; e.handoverH = 30; e.handoverHMax = 80; e.gearUpH = 50; e.climbK = 1.3; e.climbMax = 15;
+            e.thrustLineFix = false;
+            e.glideX = new double[] { 55, 70, 90, 120, 160, 200 }; e.glideY = new double[] { 3.6, 4.5, 4.3, 3.6, 2.8, 2.2 };
+        }
+
+        private static string Sanitize(string s)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (char c in s ?? "") sb.Append(char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '_');
+            string r = sb.ToString().Trim('_');
+            return r.Length == 0 ? "Samolot" : r;
+        }
+
+        /// <summary>Zapisuje profil (zwykle szacunek) do PluginData/Vehicles/&lt;nazwa&gt;.cfg – do edycji w trakcie gry.
+        /// Nie nadpisuje istniejącego pliku. Zwraca ścieżkę albo komunikat błędu (zaczyna się od „!”).</summary>
+        public static string WriteFile(Vessel v, VehicleProfile e)
+        {
+            string nm = Sanitize(v.vesselName);
+            string path = Path.Combine(Folder, nm + ".cfg");
+            if (File.Exists(path)) return "!plik " + nm + ".cfg już jest – edytuj go (zmiany działają bez restartu)";
+            // autorozpoznanie: części, które są tylko w tym samolocie (kabina = część główna, plus pozostałe nazwy)
+            var names = new List<string>();
+            if (v.rootPart != null && v.rootPart.partInfo != null) names.Add(v.rootPart.partInfo.name);
+            Func<double, string> F = x => x.ToString("0.###", Inv);
+            var b = new System.Text.StringBuilder();
+            b.AppendLine("// Profil samolotu dla autopilota АП-105 / programów lotu RSSBalancer – utworzony " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", Inv) + " ze statku „" + v.vesselName + "”.");
+            b.AppendLine("// " + e.estimateInfo);
+            b.AppendLine("// Edytuj śmiało – zapis pliku działa od razu w grze (balancer sprawdza pliki co 2 s), restart KSP niepotrzebny.");
+            b.AppendLine("// Po pierwszym locie najważniejsze jest stallSpeed: prędkość EAS, przy której samolot sam się odrywa na postawie z kół, ≈ 1,15× przeciągnięcia.");
+            b.AppendLine("// Brakujący klucz = wartość domyślna (Buran). Opis wszystkich kluczy: MiG105.cfg.");
+            b.AppendLine("VEHICLE");
+            b.AppendLine("{");
+            b.AppendLine("\tname = " + nm);
+            b.AppendLine("\tcraft = " + v.vesselName + "   // autorozpoznanie: statek o tej nazwie …");
+            b.AppendLine("\t// parts = " + string.Join(" ", names.ToArray()) + "   // … albo (odkomentuj) każdy statek z częścią o nazwie zaczynającej się od tego");
+            b.AppendLine("\tstallSpeed = " + F(e.stallEas) + "   // EAS przeciągnięcia [m/s] przy masie stallMass");
+            b.AppendLine("\tstallMass = " + F(e.stallMass));
+            b.AppendLine("\tpoweredApproach = " + (e.powered ? "true" : "false") + "   // true: krąg i podejście z silnikiem (jak MiG-105); false: szybowanie (jak Buran)");
+            if (e.powered)
+            {
+                b.AppendLine("\tpat.alt = 500        // wysokość kręgu nad pasem [m]");
+                b.AppendLine("\tpat.bank = 30        // przechylenie w kręgu [°]");
+                b.AppendLine("\tsteepPath = " + F(e.steepDeg) + "   // ścieżka podejścia [°]");
+                b.AppendLine("\tsteepAim = " + F(e.steepAim) + "   // punkt celowania (ujemny = za progiem) [m]");
+                b.AppendLine("\tapproachEas = " + F(e.appEas));
+                b.AppendLine("\tapproachEasK = " + F(e.appEasK) + "   // EAS na ścieżce = × przeciągnięcie");
+                b.AppendLine("\tairbrakeEas = " + F(e.brakeEas));
+                b.AppendLine("\tbelowPathDeg = " + F(e.belowPathDeg));
+                b.AppendLine("\tflareHeight = " + F(e.flareH));
+                b.AppendLine("\tflarePath = " + F(e.flareDeg));
+                b.AppendLine("\tflareTouchdown = " + F(e.flareTd));
+                b.AppendLine("\tflareFinal = " + F(e.flareFinal));
+                b.AppendLine("\ttouchdownVs = " + F(e.tdVs));
+                b.AppendLine("\tflareEasK = " + F(e.flareEasK));
+                b.AppendLine("\twheelBrakeSpeed = " + F(e.wheelBrakeV));
+                b.AppendLine("\tgearDownHeight = " + F(e.gearH));
+                b.AppendLine("\tpatternSpeedK = " + F(e.patSpeedK) + "   // prędkość w kręgu = × przeciągnięcie");
+                b.AppendLine("\tpatternWidthPad = " + F(e.patWidthPad));
+                b.AppendLine("\tpatternUpwind = " + F(e.patUpwind));
+                b.AppendLine("\tpatternBasePad = " + F(e.patBasePad));
+                b.AppendLine("\tpatternPathLead = " + F(e.patPathLead));
+                b.AppendLine("\trotateK = " + F(e.vrK) + "   // obrót przy × przeciągnięcie");
+                b.AppendLine("\trotatePitch = " + F(e.rotDeg));
+                b.AppendLine("\thandoverHeight = " + F(e.handoverH));
+                b.AppendLine("\thandoverHeightMax = " + F(e.handoverHMax));
+                b.AppendLine("\tgearUpHeight = " + F(e.gearUpH));
+                b.AppendLine("\tclimbK = " + F(e.climbK));
+                b.AppendLine("\tclimbMax = " + F(e.climbMax));
+                b.AppendLine("\tthrustLineFix = false");
+            }
+            else b.AppendLine("\tpat.alt = 4000       // szybowiec: punkt kluczowy jak Buran/OK-GLI");
+            b.AppendLine("}");
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                File.WriteAllText(path, b.ToString(), new System.Text.UTF8Encoding(false));
+            }
+            catch (Exception ex) { return "!zapis nieudany: " + ex.Message; }
+            Reload();
+            return path;
         }
 
         public double StallEas(double massT) { return stallEas * Math.Sqrt(Math.Max(0.3, massT) / stallMass); }
