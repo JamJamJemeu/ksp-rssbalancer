@@ -531,7 +531,13 @@ namespace RSSBalancer
                 if (!takeoffRotate)
                 {
                     rotTarget = double.NaN;
-                    s.pitch = Mathf.Clamp((float)((0.5 - pitchDeg) * 0.25 - rate * 0.05), -0.15f, 0.5f);
+                    // MiG-105 23.12 17:15: na pasie nos −21° (podwozie), FBW trzymał ster wysokości +0,5 od 0 m/s, a MechJeb
+                    // przechylał lotkami ±1 przy 5 m/s. Przy małej prędkości stery nic nie dają poza bujaniem – neutralnie,
+                    // trzymanie nosa dopiero od połowy prędkości obrotu.
+                    double easR = Math.Sqrt(2 * vessel.dynamicPressurekPa * 1000 / 1.225);
+                    double vrR = VehicleProfile.Current.vrK * VehicleProfile.Current.StallEas(vessel.totalMass);
+                    if (easR < 0.5 * vrR) { s.pitch = 0f; s.roll = 0f; }
+                    else s.pitch = Mathf.Clamp((float)((0.5 - pitchDeg) * 0.25 - rate * 0.05), -0.15f, 0.5f);
                 }
                 else
                 {
@@ -655,6 +661,8 @@ namespace RSSBalancer
             Vector3d vel = vessel.srf_velocity;
             aoa = vel.magnitude > 1 ? Vector3d.Angle((Vector3d)vessel.ReferenceTransform.up, vel) : 0;
             if (vessel.mach > 2 || vessel.LandedOrSplashed || vessel.altitude > 60000) { StallInfo = ""; return 0; }
+            // podskok na pasie przy małej prędkości (koła na chwilę „w powietrzu”) to nie przeciągnięcie
+            if (vessel.radarAltitude < 15 && eas < 0.5 * vStall) { StallInfo = ""; return 0; }
             int lvl = aoa > 22 || eas < 1.05 * vStall ? 2 : aoa > 16 || eas < 1.25 * vStall ? 1 : 0;
             StallInfo = (lvl == 2 ? "PRZECIĄGNIĘCIE! " : lvl == 1 ? "Ostrzeżenie: blisko przeciągnięcia. " : "") +
                         "EAS " + eas.ToString("F0", Inv) + " m/s (przeciągnięcie ~" + vStall.ToString("F0", Inv) + "), kąt natarcia " + aoa.ToString("F0", Inv) + "°";

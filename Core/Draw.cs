@@ -20,6 +20,31 @@ namespace RSSBalancer
             }
         }
 
+        private static System.Reflection.MethodInfo unclip;
+        private static bool unclipTried;
+
+        /// <summary>
+        /// Obrót rysowania wokół punktu, poprawny także w oknie skalowanym przez GUI.matrix. GUIUtility.RotateAroundPivot
+        /// mnoży obrót PRZED macierzą okna, więc przy skali ≠ 1 obraca wokół złego punktu (АП-105 po zeskalowaniu:
+        /// wskazówki i róża ПНП „rozjechane”). Tu obrót jest w układzie okna: M · T(p) · R · T(−p).
+        /// </summary>
+        public static void RotateAround(float angle, Vector2 pivot)
+        {
+            Matrix4x4 m = GUI.matrix;
+            if (m == Matrix4x4.identity) { GUIUtility.RotateAroundPivot(angle, pivot); return; }
+            if (!unclipTried)
+            {
+                unclipTried = true;
+                System.Type t = typeof(GUI).Assembly.GetType("UnityEngine.GUIClip");
+                if (t != null) unclip = t.GetMethod("Unclip", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic, null, new[] { typeof(Vector2) }, null);
+            }
+            if (unclip == null) { GUIUtility.RotateAroundPivot(angle, pivot); return; }
+            GUI.matrix = Matrix4x4.identity;
+            Vector2 v = (Vector2)unclip.Invoke(null, new object[] { pivot });
+            Vector3 v3 = new Vector3(v.x, v.y, 0f);
+            GUI.matrix = m * Matrix4x4.TRS(v3, Quaternion.Euler(0f, 0f, angle), Vector3.one) * Matrix4x4.TRS(-v3, Quaternion.identity, Vector3.one);
+        }
+
         public static void Fill(Rect r, Color c) { Color oc = GUI.color; GUI.color = c; GUI.DrawTexture(r, Pixel); GUI.color = oc; }
 
         public static void Line(Vector2 a, Vector2 b, Color c, float w = 1.5f)
@@ -28,7 +53,7 @@ namespace RSSBalancer
             float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
             Matrix4x4 m = GUI.matrix; Color oc = GUI.color;
             GUI.color = c;
-            GUIUtility.RotateAroundPivot(ang, a);
+            RotateAround(ang, a);
             GUI.DrawTexture(new Rect(a.x, a.y - w / 2, len, w), Pixel);
             GUI.matrix = m; GUI.color = oc;
         }

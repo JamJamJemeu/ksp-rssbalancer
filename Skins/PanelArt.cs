@@ -205,7 +205,7 @@ namespace RSSBalancer
             float ang = -span / 2 + span * sel / Math.Max(1, n - 1);
             float k = (2 * r) / 46f;                         // żebrowany pierścień zajmuje ~46 z 60 px sprite'a
             Matrix4x4 m = GUI.matrix;
-            GUIUtility.RotateAroundPivot(ang, c);
+            Draw.RotateAround(ang, c);
             SpriteAt("knob", c, k);
             Vector2 d = new Vector2(0, -1);
             Draw.Line(c + d * r * 0.15f, c + d * r * 0.85f, new Color(0.95f, 0.94f, 0.9f), 2.5f);

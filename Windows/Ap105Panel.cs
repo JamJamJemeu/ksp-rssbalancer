@@ -494,7 +494,7 @@ namespace RSSBalancer
             // ПНП: róża obraca się, indeks kursu zadanego na róży
             Vector2 cp = new Vector2(240, 300);
             Matrix4x4 m0 = GUI.matrix;
-            GUIUtility.RotateAroundPivot((float)-hdg, cp);
+            Draw.RotateAround((float)-hdg, cp);
             PanelArt.SpriteAt("ap105_card", cp);
             GUI.matrix = m0;
             GUI.matrix = m0;

@@ -132,7 +132,7 @@ namespace RSSBalancer
             if (texNeedle != null)
             {
                 Matrix4x4 m = GUI.matrix;
-                GUIUtility.RotateAroundPivot(na, c);
+                Draw.RotateAround(na, c);
                 GUI.DrawTexture(bz, texNeedle);
                 GUI.matrix = m;
                 GUI.DrawTexture(bz, texTop);
