@@ -23,13 +23,13 @@ namespace RSSBalancer
             return null;
         }
 
-        private static object Module(object core, string type)
+        internal static object Module(object core, string type)
         {
             MethodInfo m = core.GetType().GetMethod("GetComputerModule", new[] { typeof(string) });
             return m != null ? m.Invoke(core, new object[] { type }) : null;
         }
 
-        private static object Users(object module)
+        internal static object Users(object module)
         {
             for (Type t = module.GetType(); t != null; t = t.BaseType)
             {

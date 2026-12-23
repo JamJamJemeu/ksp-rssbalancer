@@ -1,0 +1,528 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+
+namespace RSSBalancer
+{
+    /// <summary>
+    /// Autopilot АП-105 (1.66) – okno w stylu kabiny MiG-105.11 (turkusowa tablica, czarne przyrządy) z elementami
+    /// panelu AP-28 (lampki, przyciski, liczniki bębenkowe, bursztynowy wyświetlacz).
+    /// Przyrządy: УС (prędkość przyrządowa), АГД (sztuczny horyzont), ВД-10 (wysokościomierz), ВАР (wariometr),
+    /// ПНП (kurs z indeksem zadanego), ОБОРОТЫ (ciąg silnika).
+    /// Tryby przez autopilota samolotowego MechJeba: СТАБ (skrzydła poziomo, lot poziomy), КУРС, ВЫС (wysokość
+    /// nad poziomem morza), СКОР (automat ciągu, prędkość przyrządowa), ВЕРТ (prędkość pionowa).
+    /// Programy: ВЗЛЁТ (sam start i wznoszenie, potem КУРС+ВЫС+СКОР), КРУГ (na ziemi: start + krąg + lądowanie,
+    /// w powietrzu: dołączenie do kręgu), ЗАХОД (zajście i lądowanie), ОТКЛ (wszystko wyłączone).
+    /// Pliki programów i domyślne wartości w PluginData/ap105.cfg (progTakeoff, progCircuit, progJoin, autoShowParts).
+    /// </summary>
+    [KSPAddon(KSPAddon.Startup.Flight, false)]
+    public class Ap105Panel : MonoBehaviour
+    {
+        private const int WindowId = 0x52415035;
+        private const float W = 760f, H = 600f;
+        private static readonly WindowPrefs P = new WindowPrefs("Autopilot АП-105 (MiG-105)", "ap105.cfg", new Rect(160, 60, W, H), false);
+        private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+        // współrzędne – takie same jak w tools/panelart/bake_ap105.py
+        private static readonly float[] ModeX = { 510, 560, 610, 660, 710 };
+        private const float ModeY = 157;
+        private static readonly float[] ProgX = { 522, 584, 646 };
+        private const float ProgY = 270;
+        private static readonly float[] BankX = { 646, 690, 734 };
+        private static readonly float[] SetX = { 30, 200, 370, 520 };
+        private const float SetY = 444;
+        private static readonly int[] Banks = { 10, 20, 30 };
+
+        private static string progTakeoff = "MiG105_start.cfg", progCircuit = "MiG105_krag.cfg", progJoin = "MiG105_zachod.cfg";
+        private static string autoShowParts = "MiG105";
+        private static int bankSel = 2;
+        private static string lang = "";
+
+        // stan autopilota
+        private bool apOn, stab, kurs, vys, skor, vert;
+        private double hdgSet = 0, altSet = 1000, spdSet = 350, vsSet = 0;     // kurs [°], wysokość ASL [m], prędkość przyrządowa [km/h], pionowa [m/s]
+        private bool wasTakeoff;
+        private object apMod;          // MechJebModuleAirplaneAutopilot, którego jesteśmy użytkownikiem
+        private string msg = "";
+        private float msgT;
+        private Vessel lastVessel, shownFor;
+        private float repT, repStart; private int repKey = -1;
+
+        public static bool Show { get { Load(); return P.Show; } set { Load(); P.Show = value; } }
+        private static bool Ru { get { return lang == "" ? BalancerSettings.TelemetryRussian : lang == "ru"; } }
+        private static string L(string ru, string pl) { return Ru ? ru : pl; }
+
+        private static void Load()
+        {
+            if (!P.Load()) return;
+            string s;
+            if ((s = P.Get("progTakeoff")) != null) progTakeoff = s.Trim();
+            if ((s = P.Get("progCircuit")) != null) progCircuit = s.Trim();
+            if ((s = P.Get("progJoin")) != null) progJoin = s.Trim();
+            if ((s = P.Get("autoShowParts")) != null) autoShowParts = s.Trim();
+            int b; if (int.TryParse(P.Get("bank"), out b)) bankSel = Mathf.Clamp(b, 0, Banks.Length - 1);
+            string lg = P.Get("lang"); if (lg == "pl" || lg == "ru") lang = lg;
+            Save(false);
+        }
+
+        private static void Save(bool write = true)
+        {
+            P.Set("progTakeoff", progTakeoff); P.Set("progCircuit", progCircuit); P.Set("progJoin", progJoin);
+            P.Set("autoShowParts", autoShowParts); P.Set("bank", bankSel.ToString(Inv)); P.Set("lang", lang);
+            if (write) P.Save();
+        }
+
+        private void Say(string s) { msg = s; msgT = Time.realtimeSinceStartup; }
+
+        // ------------------------------------------------------------------ logika
+
+        private void Update()
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v != lastVessel)
+            {
+                if (lastVessel != null) ApOff(false);
+                lastVessel = v;
+                // okno samo się pokazuje dla statku z częściami MiG-105 (raz na statek; zamknięte zostaje zamknięte)
+                Load();
+                if (v != null && v != shownFor && !P.Show && HasParts(v)) { shownFor = v; P.Show = true; }
+            }
+        }
+
+        private static bool HasParts(Vessel v)
+        {
+            if (string.IsNullOrEmpty(autoShowParts)) return false;
+            foreach (string pre in autoShowParts.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                foreach (Part p in v.parts)
+                    if (p.partInfo != null && p.partInfo.name.Replace('.', '_').StartsWith(pre, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private void FixedUpdate()
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            FlightProgramRunner run = FlightProgramRunner.Instance;
+            if (v == null) return;
+            // koniec programu „ВЗЛЁТ”: okno przejmuje autopilota (kurs pasa, wysokość kręgu, prędkość)
+            if (run != null && run.TakeoffDone && !wasTakeoff)
+            {
+                object ap = FlightProgramRunner.AirplaneOf(v);
+                if (ap != null)
+                {
+                    hdgSet = Math.Round(run.RunwayHeading);
+                    double at = FlightProgramRunner.GetD(ap, "AltitudeTarget");
+                    if (!double.IsNaN(at)) altSet = Math.Round(at / 10) * 10;
+                    spdSet = Math.Round(Ias(v) / 5) * 5;
+                    vsSet = 10;
+                    TakeOver(ap);
+                    kurs = vys = skor = true; stab = vert = false;
+                    run.ReleaseAirplaneUser();
+                    if (run.Active) run.Stop();
+                    Say(L("ВЗЛЁТ ВЫПОЛНЕН – АП: КУРС, ВЫС, СКОР", "START WYKONANY – AP: KURS, WYS, PRĘDKOŚĆ"));
+                }
+            }
+            wasTakeoff = run != null && run.TakeoffDone;
+            if (run != null && run.AircraftProgramFlying) return;     // program prowadzi – okno tylko pokazuje
+            if (!apOn) return;
+            object m = FlightProgramRunner.AirplaneOf(v);
+            if (m == null) { Say(L("НЕТ MECHJEB – АП ОТКЛ", "BRAK MECHJEBA – AP WYŁ.")); apOn = false; return; }
+            if (m != apMod) TakeOver(m);
+            Apply(v, m);
+        }
+
+        private void TakeOver(object ap)
+        {
+            if (apMod != null && apMod != ap) FlightProgramRunner.UserCall(apMod, this, false);
+            apMod = ap; apOn = true;
+            FlightProgramRunner.UserCall(ap, this, true);
+        }
+
+        private void Apply(Vessel v, object ap)
+        {
+            double bank = Banks[bankSel];
+            FlightProgramRunner.SetF(ap, "RollLimit", bank + 5);
+            FlightProgramRunner.SetF(ap, "BankAngle", bank);
+            FlightProgramRunner.SetF(ap, "PitchUpLimit", 20.0);
+            FlightProgramRunner.SetF(ap, "PitchDownLimit", 15.0);
+            // poprzeczna: КУРС, albo СТАБ = skrzydła poziomo
+            if (kurs)
+            {
+                FlightProgramRunner.SetF(ap, "HeadingTarget", hdgSet);
+                if (!FlightProgramRunner.GetB(ap, "HeadingHoldEnabled")) FlightProgramRunner.Call(ap, "EnableHeadingHold");
+            }
+            else
+            {
+                if (FlightProgramRunner.GetB(ap, "HeadingHoldEnabled")) FlightProgramRunner.Call(ap, "DisableHeadingHold");
+                FlightProgramRunner.SetF(ap, "RollTarget", 0.0);
+                FlightProgramRunner.SetF(ap, "RollHoldEnabled", stab);
+            }
+            // podłużna: ВЫС (z ograniczeniem prędkości pionowej z zadajnika ВЕРТ), ВЕРТ, albo СТАБ = lot poziomy
+            if (vys)
+            {
+                FlightProgramRunner.SetF(ap, "AltitudeTarget", altSet);
+                FlightProgramRunner.SetF(ap, "VertSpeedTarget", Math.Max(2.0, Math.Abs(vsSet) > 0.5 ? Math.Abs(vsSet) : 10.0));
+                if (!FlightProgramRunner.GetB(ap, "AltitudeHoldEnabled")) FlightProgramRunner.Call(ap, "EnableAltitudeHold");
+            }
+            else
+            {
+                if (FlightProgramRunner.GetB(ap, "AltitudeHoldEnabled")) { FlightProgramRunner.SetF(ap, "AltitudeHoldEnabled", false); }
+                if (vert || stab)
+                {
+                    FlightProgramRunner.SetF(ap, "VertSpeedTarget", vert ? vsSet : 0.0);
+                    if (!FlightProgramRunner.GetB(ap, "VertSpeedHoldEnabled")) FlightProgramRunner.Call(ap, "EnableVertSpeedHold");
+                }
+                else if (FlightProgramRunner.GetB(ap, "VertSpeedHoldEnabled")) FlightProgramRunner.Call(ap, "DisableVertSpeedHold");
+            }
+            // СКОР: automat ciągu – prędkość przyrządowa (EAS) przeliczona na prawdziwą, bo MechJeb trzyma prędkość względem ziemi
+            if (skor)
+            {
+                double rho = Math.Max(0.05, v.atmDensity);
+                FlightProgramRunner.SetF(ap, "SpeedTarget", spdSet / 3.6 * Math.Sqrt(1.225 / rho));
+                if (!FlightProgramRunner.GetB(ap, "SpeedHoldEnabled")) FlightProgramRunner.Call(ap, "EnableSpeedHold");
+            }
+            else if (FlightProgramRunner.GetB(ap, "SpeedHoldEnabled")) FlightProgramRunner.Call(ap, "DisableSpeedHold");
+        }
+
+        /// <summary>Wyłącza wszystkie tryby autopilota i oddaje moduł MechJeba (inni użytkownicy, np. program, zostają).</summary>
+        private void ApOff(bool say = true)
+        {
+            object ap = apMod;
+            if (ap != null)
+            {
+                FlightProgramRunner run = FlightProgramRunner.Instance;
+                if (run == null || !run.AircraftProgramFlying)
+                {
+                    FlightProgramRunner.Call(ap, "DisableHeadingHold");
+                    FlightProgramRunner.SetF(ap, "AltitudeHoldEnabled", false);
+                    FlightProgramRunner.Call(ap, "DisableVertSpeedHold");
+                    FlightProgramRunner.Call(ap, "DisableSpeedHold");
+                    FlightProgramRunner.SetF(ap, "RollHoldEnabled", false);
+                }
+                FlightProgramRunner.UserCall(ap, this, false);
+            }
+            apMod = null; apOn = false;
+            if (say) Say(L("АП ОТКЛЮЧЕН", "AP WYŁĄCZONY"));
+        }
+
+        private void OnDestroy() { ApOff(false); }
+
+        private void Sync(Vessel v)
+        {
+            hdgSet = Math.Round(Heading(v)); altSet = Math.Round(v.altitude / 10) * 10;
+            spdSet = Math.Round(Ias(v) / 5) * 5; vsSet = Math.Round(v.verticalSpeed);
+        }
+
+        private static double Ias(Vessel v) { return Math.Sqrt(2 * v.dynamicPressurekPa * 1000 / 1.225) * 3.6; }
+
+        private static double Heading(Vessel v)
+        {
+            Vector3d up = (v.CoMD - v.mainBody.position).normalized;
+            Vector3d north = Vector3d.Exclude(up, v.mainBody.transform.up).normalized, east = Vector3d.Cross(up, north).normalized;
+            Vector3d f = (Vector3d)v.ReferenceTransform.up;
+            return (Math.Atan2(Vector3d.Dot(f, east), Vector3d.Dot(f, north)) * 180 / Math.PI + 360) % 360;
+        }
+
+        private static void Attitude(Vessel v, out double pitch, out double roll)
+        {
+            Vector3d up = (v.CoMD - v.mainBody.position).normalized;
+            Vector3d fwd = (Vector3d)v.ReferenceTransform.up, right = (Vector3d)v.ReferenceTransform.right;
+            pitch = Math.Asin(Math.Max(-1, Math.Min(1, Vector3d.Dot(fwd, up)))) * 180 / Math.PI;
+            Vector3d rh = Vector3d.Exclude(up, right).normalized;      // prawe skrzydło w poziomie
+            roll = Vector3d.Angle(right, rh) * Math.Sign(-Vector3d.Dot(right, up));   // + = przechylenie w prawo (prawe skrzydło w dół)
+            if (double.IsNaN(roll)) roll = 0;
+        }
+
+        private static double ThrustPct(Vessel v)
+        {
+            double f = 0, mx = 0;
+            foreach (Part p in v.parts)
+                foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
+                    if (e.EngineIgnited) { f += e.finalThrust; mx += e.maxThrust; }
+            return mx > 0 ? f / mx * 100 : 0;
+        }
+
+        // ------------------------------------------------------------------ programy
+
+        private void StartProgram(string file, string what)
+        {
+            FlightProgramRunner run = FlightProgramRunner.Instance;
+            if (run == null) { Say(L("НЕТ ПРОГРАММЫ ПОЛЁТА", "BRAK PROGRAMU LOTU")); return; }
+            ApOff(false);
+            string r = run.BeginFile(file);
+            Say(r.Length == 0 ? what : L("ОШИБКА: ", "BŁĄD: ") + r);
+        }
+
+        private void AllOff()
+        {
+            FlightProgramRunner run = FlightProgramRunner.Instance;
+            if (run != null && (run.Active || run.AircraftProgramFlying)) run.Stop();
+            ApOff(false);
+            stab = kurs = vys = skor = vert = false;
+            Say(L("ВСЁ ОТКЛЮЧЕНО – РУЧНОЕ УПРАВЛЕНИЕ", "WSZYSTKO WYŁĄCZONE – STEROWANIE RĘCZNE"));
+        }
+
+        // ------------------------------------------------------------------ GUI
+
+        private void OnGUI()
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (!Show || v == null) return;
+            if (Hud.Hidden && !BalancerSettings.TelemetryOnF2) return;
+            TelemetryWindow.EnsureSkin();
+            P.Moved(GUI.Window(WindowId, P.Place(W, H), DrawWindow, "", GUIStyle.none));
+        }
+
+        private void DrawWindow(int id)
+        {
+            Vessel v = FlightGlobals.ActiveVessel;
+            if (v == null) return;
+            if (!PanelArt.Ok || PanelArt.Tex("bg_ap105") == null)
+            {
+                Ap28Skin.Fill(new Rect(0, 0, W, 60), new Color(0.1f, 0.1f, 0.1f, 0.95f));
+                GUI.Label(new Rect(10, 10, W - 20, 40), "АП-105: brak grafiki PluginData/Panels/bg_ap105.png " + (PanelArt.Error ?? ""));
+                if (GUI.Button(new Rect(W - 30, 5, 22, 18), "X")) Show = false;
+                GUI.DragWindow(); return;
+            }
+            FlightProgramRunner run = FlightProgramRunner.Instance;
+            bool prog = run != null && run.AircraftProgramFlying;
+            object ap = FlightProgramRunner.AirplaneOf(v);
+            PanelArt.Sprite("bg_ap105", new Rect(0, 0, W, H));
+            if (Ap28Skin.Rock(new Rect(W - 26, 2, 18, 14), "X", false)) Show = false;
+            if (Ap28Skin.Rock(new Rect(W - 56, 2, 26, 14), Ru ? "PL" : "RU", false)) { lang = Ru ? "pl" : "ru"; Save(); }
+
+            double ias = Ias(v), alt = v.altitude, vs = v.verticalSpeed, hdg = Heading(v), pitch, roll;
+            Attitude(v, out pitch, out roll);
+            Instruments(v, ias, alt, vs, hdg, pitch, roll);
+
+            // ---- АВТОПИЛОТ
+            bool engaged = apOn || prog;
+            if (PanelArt.RoundButton(new Vector2(560, 80), 40, false, ap != null && !prog))
+            {
+                if (apOn) ApOff();
+                else
+                {
+                    Sync(v);
+                    if (!stab && !kurs && !vys && !skor && !vert) { stab = true; }
+                    TakeOver(ap);
+                    Say(L("АП ВКЛЮЧЕН", "AP WŁĄCZONY"));
+                }
+            }
+            PanelArt.Lamp(new Vector2(650, 70), 22, "green", engaged);
+            PanelArt.Lamp(new Vector2(710, 70), 22, "amber", ap != null);
+            bool[] modes = { stab, kurs, vys, skor, vert };
+            bool[] live = ModeLamps(ap, prog, modes);
+            for (int i = 0; i < 5; i++)
+            {
+                PanelArt.Lamp(new Vector2(ModeX[i], 134), 12, "green", live[i]);
+                if (PanelArt.RoundButton(new Vector2(ModeX[i], ModeY), 26, false, !prog)) ToggleMode(v, ap, i);
+            }
+
+            // ---- ПРОГРАММА
+            bool landed = v.LandedOrSplashed;
+            bool pTake = run != null && run.PatternTakeoffOnly, pCirc = run != null && run.PatternOn && !run.PatternTakeoffOnly, pApp = run != null && run.ApproachOn;
+            PanelArt.Lamp(new Vector2(ProgX[0], 244), 14, "amber", pTake);
+            PanelArt.Lamp(new Vector2(ProgX[1], 244), 14, "amber", pCirc);
+            PanelArt.Lamp(new Vector2(ProgX[2], 244), 14, "amber", pApp);
+            if (PanelArt.RoundButton(new Vector2(ProgX[0], ProgY), 32, false, landed && !prog))
+                StartProgram(progTakeoff, L("ВЗЛЁТ: РАЗБЕГ", "START: ROZBIEG"));
+            if (PanelArt.RoundButton(new Vector2(ProgX[1], ProgY), 32, false, !prog))
+                StartProgram(landed ? progCircuit : progJoin, landed ? L("КРУГ: ВЗЛЁТ, КРУГ, ПОСАДКА", "KRĄG: START, KRĄG, LĄDOWANIE") : L("КРУГ: ВХОД В КРУГ", "KRĄG: DOŁĄCZENIE"));
+            if (PanelArt.RoundButton(new Vector2(ProgX[2], ProgY), 32, false, !landed && !prog))
+                StartProgram(progJoin, L("ЗАХОД НА ПОСАДКУ", "ZAJŚCIE DO LĄDOWANIA"));
+            if (PanelArt.RoundButton(new Vector2(715, ProgY), 34, true)) AllOff();
+
+            // ---- ОГРАН. КРЕНА
+            for (int i = 0; i < Banks.Length; i++)
+            {
+                bool hit = PanelArt.Lamp(new Vector2(BankX[i], 356), 12, "amber", bankSel == i, true);
+                if (hit || PanelArt.Hit(new Rect(BankX[i] - 18, 368, 36, 16))) { bankSel = i; Save(); }
+            }
+
+            // ---- ЗАДАТЧИКИ
+            Setter(0, ((int)Math.Round(hdgSet) % 360).ToString("000", Inv), Heading(v).ToString("000", Inv) + "°", 1, ref hdgSet, 0, 360, true);
+            Setter(1, Math.Max(0, Math.Min(99999, altSet)).ToString("00000", Inv), alt.ToString("0", Inv) + " " + L("М", "M"), 10, ref altSet, 0, 99990, false);
+            Setter(2, Math.Max(0, Math.Min(999, spdSet)).ToString("000", Inv), ias.ToString("0", Inv) + " " + L("КМ/Ч", "KM/H"), 5, ref spdSet, 0, 990, false);
+            Setter(3, (vsSet >= 0 ? "+" : "-") + Math.Min(99, Math.Abs(vsSet)).ToString("00", Inv), vs.ToString("+0;-0", Inv) + " " + L("М/С", "M/S"), 1, ref vsSet, -50, 50, false);
+            if (PanelArt.RoundButton(new Vector2(710, 466), 28)) { Sync(v); Say(L("ЗАДАТЧИКИ = ТЕКУЩИЕ", "ZADAJNIKI = BIEŻĄCE")); }
+            if (!Input.GetMouseButton(0)) repKey = -1;
+
+            // ---- wyświetlacz
+            string l1, l2;
+            if (prog)
+            {
+                l1 = (pTake ? L("ПРОГРАММА ВЗЛЁТ", "PROGRAM START") : pCirc ? L("ПРОГРАММА КРУГ", "PROGRAM KRĄG") : L("ПРОГРАММА ПОСАДКА", "PROGRAM LĄDOWANIE")) +
+                     "   " + L("КРЕН ", "PRZECH. ") + Math.Abs(roll).ToString("0", Inv) + "°" + (run.StallLevel > 0 ? L("   СВАЛИВАНИЕ!", "   PRZECIĄGNIĘCIE!") : "");
+                l2 = run.ApproachInfo;
+            }
+            else
+            {
+                l1 = apOn ? L("АП ВКЛ", "AP WŁ") + (stab ? L("  СТАБ", "  STAB") : "") + (kurs ? L("  КУРС ", "  KURS ") + ((int)hdgSet % 360).ToString("000", Inv) : "") +
+                            (vys ? L("  ВЫС ", "  WYS ") + altSet.ToString("0", Inv) : "") + (vert && !vys ? L("  ВЕРТ ", "  PION ") + vsSet.ToString("+0;-0", Inv) : "") +
+                            (skor ? L("  СКОР ", "  PRĘDK ") + spdSet.ToString("0", Inv) : "") + L("  КРЕН МАКС ", "  PRZECH MAKS ") + Banks[bankSel] + "°"
+                          : ap == null ? L("НЕТ MECHJEB – АП НЕДОСТУПЕН", "BRAK MECHJEBA – AP NIEDOSTĘPNY") : L("АП ОТКЛ – РУЧНОЕ УПРАВЛЕНИЕ", "AP WYŁ – STEROWANIE RĘCZNE");
+                l2 = Time.realtimeSinceStartup - msgT < 8 && msg.Length > 0 ? msg :
+                     L("V ", "V ") + ias.ToString("0", Inv) + L(" КМ/Ч  H ", " KM/H  H ") + alt.ToString("0", Inv) + L(" М  VY ", " M  VY ") + vs.ToString("+0.0;-0.0", Inv) + L(" М/С  ТЯГА ", " M/S  CIĄG ") + ThrustPct(v).ToString("0", Inv) + "%";
+            }
+            PanelArt.Status(new Rect(30, 538, 700, 44), Fit(l1.ToUpperInvariant(), 13, 680), Fit((l2 ?? "").ToUpperInvariant(), 13, 680));
+            GUI.DragWindow(new Rect(0, 0, W, 10));
+        }
+
+        private static string Fit(string s, float size, float w)
+        {
+            if (PanelArt.TextWidth(s, size, 1.2f) <= w) return s;
+            while (s.Length > 4 && PanelArt.TextWidth(s + "…", size, 1.2f) > w) s = s.Substring(0, s.Length - 1);
+            return s + "…";
+        }
+
+        /// <summary>Lampki trybów: przy programie – co naprawdę włączone w MechJebie, inaczej – wybrane tryby.</summary>
+        private bool[] ModeLamps(object ap, bool prog, bool[] modes)
+        {
+            if (!prog || ap == null) return apOn ? modes : new bool[5];
+            bool hh = FlightProgramRunner.GetB(ap, "HeadingHoldEnabled"), ah = FlightProgramRunner.GetB(ap, "AltitudeHoldEnabled");
+            bool vh = FlightProgramRunner.GetB(ap, "VertSpeedHoldEnabled"), sh = FlightProgramRunner.GetB(ap, "SpeedHoldEnabled");
+            return new[] { false, hh, ah, sh, vh && !ah };
+        }
+
+        private void ToggleMode(Vessel v, object ap, int i)
+        {
+            if (ap == null) { Say(L("НЕТ MECHJEB", "BRAK MECHJEBA")); return; }
+            switch (i)
+            {
+                case 0: stab = !stab; if (stab) { vsSet = 0; } break;
+                case 1: kurs = !kurs; if (kurs && !apOn) hdgSet = Math.Round(Heading(v)); break;
+                case 2: vys = !vys; if (vys) { vert = false; if (!apOn) altSet = Math.Round(v.altitude / 10) * 10; } break;
+                case 3: skor = !skor; if (skor && !apOn) spdSet = Math.Round(Ias(v) / 5) * 5; break;
+                case 4: vert = !vert; if (vert) { vys = false; if (!apOn) vsSet = Math.Round(v.verticalSpeed); } break;
+            }
+            bool any = stab || kurs || vys || skor || vert;
+            if (any && !apOn) { TakeOver(ap); Say(L("АП ВКЛЮЧЕН", "AP WŁĄCZONY")); }
+            else if (!any && apOn) ApOff();
+        }
+
+        /// <summary>Zadajnik: licznik, ▲▼ (trzymane – coraz szybciej), pod spodem wartość bieżąca.</summary>
+        private void Setter(int k, string digits, string now, double step, ref double val, double lo, double hi, bool wrap)
+        {
+            float x = SetX[k];
+            float w = PanelArt.Counter(x, SetY, digits, true);
+            Rect up = new Rect(x + w + 10, SetY - 2, 22, 16), dn = new Rect(x + w + 10, SetY + 18, 22, 16);
+            int dir = 0;
+            if (Ap28Skin.Rock(up, "▲", true)) dir = 1;
+            if (Ap28Skin.Rock(dn, "▼", true)) dir = -1;
+            if (dir != 0 && Event.current.type == EventType.Repaint)
+            {
+                float now0 = Time.realtimeSinceStartup;
+                int key = k * 2 + (dir > 0 ? 1 : 0);
+                double mult = 1;
+                bool fire = false;
+                if (repKey != key) { repKey = key; repT = now0 + 0.45f; repStart = now0; fire = true; }
+                else if (now0 >= repT) { fire = true; repT = now0 + 0.07f; mult = now0 - repStart > 2.5f ? 10 : 1; }   // trzymane dłużej – 10× szybciej
+                if (fire)
+                {
+                    val += dir * step * mult;
+                    if (wrap) val = (val % 360 + 360) % 360; else val = Math.Max(lo, Math.Min(hi, val));
+                }
+            }
+            PanelArt.Text(x + 2, SetY + 50, L("ТЕК. ", "TERAZ ") + now, 9, new Color(0.75f, 0.78f, 0.72f, 0.9f), 0, 1.2f);
+        }
+
+        // ------------------------------------------------------------------ przyrządy
+
+        private static readonly Color Needle = new Color(0.95f, 0.94f, 0.9f), Orange = new Color(0.94f, 0.63f, 0.13f);
+        private static readonly Color Sky = new Color(0.24f, 0.50f, 0.77f), Ground = new Color(0.47f, 0.29f, 0.15f);
+
+        private static void Hand(Vector2 c, float ang, float r, float w = 2.4f, float tail = 10f, Color? col = null)
+        {
+            float a = ang * Mathf.Deg2Rad;
+            Vector2 d = new Vector2(Mathf.Sin(a), -Mathf.Cos(a));
+            Draw.Line(c - d * tail, c + d * r, col ?? Needle, w);
+            Draw.Fill(new Rect(c.x - 3, c.y - 3, 6, 6), new Color(0.12f, 0.12f, 0.12f));
+        }
+
+        private void Instruments(Vessel v, double ias, double alt, double vs, double hdg, double pitch, double roll)
+        {
+            // УС
+            Vector2 cu = new Vector2(85, 112);
+            PanelArt.SpriteAt("ap105_us", cu);
+            Hand(cu, (float)(-150 + Math.Max(0, Math.Min(830, ias)) / 800 * 300), 56);
+            // АГД
+            Vector2 ca = new Vector2(240, 112);
+            Horizon(ca, 58, pitch, roll);
+            PanelArt.SpriteAt("ap105_agbez", ca);
+            Draw.Line(ca + new Vector2(-36, 0), ca + new Vector2(-12, 0), Orange, 3f);
+            Draw.Line(ca + new Vector2(12, 0), ca + new Vector2(36, 0), Orange, 3f);
+            Draw.Line(ca + new Vector2(-12, 0), ca + new Vector2(0, 6), Orange, 3f);
+            Draw.Line(ca + new Vector2(0, 6), ca + new Vector2(12, 0), Orange, 3f);
+            // ВД-10
+            Vector2 cv = new Vector2(395, 112);
+            PanelArt.SpriteAt("ap105_vd", cv);
+            Hand(cv, (float)(Math.Max(0, alt) / 10000 * 360), 34, 4.5f, 6);
+            Hand(cv, (float)(Math.Max(0, alt) % 1000 / 1000 * 360), 56);
+            // ВАР (0 na lewo, wznoszenie w górę)
+            Vector2 cw = new Vector2(85, 300);
+            PanelArt.SpriteAt("ap105_var", cw);
+            double k = Math.Min(30, Math.Abs(vs)), g = k <= 10 ? k / 10 * 90 : 90 + (k - 10) / 20 * 70;
+            Hand(cw, (float)(-90 + (vs >= 0 ? g : -g)), 50);
+            // ПНП: róża obraca się, indeks kursu zadanego na róży
+            Vector2 cp = new Vector2(240, 300);
+            Matrix4x4 m0 = GUI.matrix;
+            GUIUtility.RotateAroundPivot((float)-hdg, cp);
+            PanelArt.SpriteAt("ap105_card", cp);
+            GUI.matrix = m0;
+            GUIUtility.RotateAroundPivot((float)(hdgSet - hdg), cp);
+            Draw.Fill(new Rect(cp.x - 4, cp.y - 58, 8, 7), Orange);
+            Draw.Fill(new Rect(cp.x - 1, cp.y - 51, 2, 6), Orange);
+            GUI.matrix = m0;
+            PanelArt.SpriteAt("ap105_pnp", cp);
+            // ОБОРОТЫ (ciąg silnika w % – w KSP silnik nie ma obrotów)
+            Vector2 co = new Vector2(395, 300);
+            PanelArt.SpriteAt("ap105_ob", co);
+            Hand(co, (float)(-135 + Math.Min(110, ThrustPct(v)) / 110 * 270), 50);
+        }
+
+        /// <summary>Sztuczny horyzont w kole o promieniu r: wiersze 1 px (niebo/ziemia), linia horyzontu i drabinka pochylenia.</summary>
+        private static void Horizon(Vector2 c, float r, double pitchDeg, double rollDeg)
+        {
+            const float K = 1.6f;                                   // px na stopień pochylenia
+            float ph = (float)(rollDeg * Math.PI / 180);
+            float sn = Mathf.Sin(ph), cs = Mathf.Cos(ph);
+            float off = Mathf.Clamp((float)pitchDeg * K, -r * 1.5f, r * 1.5f);   // nos w górę – horyzont w dół
+            // ziemia, gdzie (x,y)·g > off; g = (sin φ, cos φ) (oś y w dół; przechylenie w prawo obraca obraz w lewo)
+            for (float y = -r; y < r; y += 1f)
+            {
+                float yc = y + 0.5f, hw = Mathf.Sqrt(Mathf.Max(0, r * r - yc * yc));
+                if (hw < 0.5f) continue;
+                float x0 = -hw, x1 = hw;
+                if (Mathf.Abs(sn) < 1e-4f)
+                {
+                    bool gr = yc * cs > off;
+                    Draw.Fill(new Rect(c.x + x0, c.y + y, x1 - x0, 1.05f), gr ? Ground : Sky);
+                    continue;
+                }
+                float xs = (off - yc * cs) / sn;                    // granica w tym wierszu
+                float xa = Mathf.Clamp(xs, x0, x1);
+                // dla sn > 0 ziemia na prawo od xs, dla sn < 0 na lewo
+                Color left = sn > 0 ? Sky : Ground, right = sn > 0 ? Ground : Sky;
+                if (xa > x0) Draw.Fill(new Rect(c.x + x0, c.y + y, xa - x0, 1.05f), left);
+                if (xa < x1) Draw.Fill(new Rect(c.x + xa, c.y + y, x1 - xa, 1.05f), right);
+            }
+            Vector2 u = new Vector2(cs, -sn), g = new Vector2(sn, cs);
+            Line(c, g * off, u, r - 2, Color.white, 2f, r);
+            for (int p = -20; p <= 20; p += 10)
+            {
+                if (p == 0) continue;
+                Line(c, g * (off - p * K), u, p % 20 == 0 ? 16 : 9, Color.white, 1.2f, r);
+            }
+        }
+
+        private static void Line(Vector2 c, Vector2 mid, Vector2 u, float half, Color col, float w, float r)
+        {
+            // odcinek mid ± u·half przycięty do koła r
+            float b = Vector2.Dot(mid, u), cc = mid.sqrMagnitude - r * r, disc = b * b - cc;
+            if (disc <= 0) return;
+            float sq = Mathf.Sqrt(disc), t0 = Mathf.Max(-half, -b - sq), t1 = Mathf.Min(half, -b + sq);
+            if (t1 <= t0) return;
+            Draw.Line(c + mid + u * t0, c + mid + u * t1, col, w);
+        }
+    }
+}

@@ -49,7 +49,7 @@ namespace RSSBalancer
             return core != null ? Module(core, "MechJebModuleAirplaneAutopilot") : null;
         }
 
-        private static void SetF(object o, string name, object value)
+        internal static void SetF(object o, string name, object value)
         {
             FieldInfo f = o.GetType().GetField(name, Flags);
             if (f == null) return;
@@ -62,7 +62,22 @@ namespace RSSBalancer
             else f.SetValue(o, Convert.ChangeType(value, f.FieldType, Inv));
         }
 
-        private static void Call(object o, string name)
+        internal static bool GetB(object o, string name)
+        {
+            FieldInfo f = o.GetType().GetField(name, Flags);
+            return f != null && f.FieldType == typeof(bool) && (bool)f.GetValue(o);
+        }
+
+        internal static double GetD(object o, string name)
+        {
+            FieldInfo f = o.GetType().GetField(name, Flags);
+            if (f == null) return double.NaN;
+            object v = f.GetValue(o);
+            if (f.FieldType.Name.StartsWith("Editable")) { PropertyInfo val = v.GetType().GetProperty("Val", Flags); v = val != null ? val.GetValue(v, null) : null; }
+            try { return Convert.ToDouble(v, Inv); } catch { return double.NaN; }
+        }
+
+        internal static void Call(object o, string name)
         {
             MethodInfo m = o.GetType().GetMethod(name, Type.EmptyTypes);
             if (m != null) m.Invoke(o, null);
@@ -83,6 +98,7 @@ namespace RSSBalancer
                 Vector3d vel0 = vessel.srf_velocity; double psi0 = Mod(Math.Atan2(Vector3d.Dot(vel0, hacE), Vector3d.Dot(vel0, hacN)) * 180 / Math.PI, 360);
                 hacFinal = d0 > 0 && d0 < 25000 && Math.Abs(y0) < 1500 && Math.Abs(W180(psi0 - rwyHeading)) < 30;
                 if (s1k1 && Math.Abs(W180(rwyHeading - s1k1Course)) > 90) hacFinal = false;   // 1K1: kurs lądowania z programu
+                if (VehicleProfile.Current.powered) hacFinal = true;   // samolot z silnikiem: bez HAC (to zarządzanie energią szybowca)
                 if (!hacFinal)
                 {
                     double h0 = vessel.altitude - rwyAlt;
@@ -100,6 +116,7 @@ namespace RSSBalancer
             SetF(ap, "BankAngle", 35.0);
             SetF(ap, "HeadingTarget", rwyHeading);
             SetF(ap, "VertSpeedTarget", vessel.verticalSpeed);
+            Call(ap, "DisableAltitudeHold");    // po „takeoff”/АП-105 mogło zostać trzymanie wysokości
             Call(ap, "EnableHeadingHold");
             Call(ap, "EnableVertSpeedHold");
             approachOn = true; gearDone = false; landedDone = false; LandingVerdict = ""; rolloutNoseDown = false; chuteDone = false;
@@ -140,16 +157,26 @@ namespace RSSBalancer
         }
         private static double PatAlt { get { return Tun.D("pat.alt"); } }      // wysokość kręgu nad pasem (punkt kluczowy Burana: ~4 km, 12,5 km przed pasem)
 
-        private void StartPattern()
+        // 1.66: tryb kręgu – „on” start z pasa i pełny krąg (OK-GLI, MiG-105), „takeoff” tylko start i wznoszenie na wysokość
+        // kręgu kursem pasa (potem trzyma wysokość, kurs i prędkość – przejmuje okno АП-105), „join” dołączenie do kręgu w locie
+        private bool patTakeoffOnly, patJoin;
+        public bool TakeoffDone;            // „takeoff”: wzniesiony na wysokość kręgu, autopilot trzyma kurs/wysokość/prędkość
+        public bool PatternTakeoffOnly { get { return patternOn && patTakeoffOnly; } }
+
+        private void StartPattern() { StartPattern("on"); }
+
+        private void StartPattern(string mode)
         {
             if (!rwySet) { LastMessage += "\nBrak „runway” w programie."; return; }
             object ap = Airplane();
             if (ap == null) { LastMessage += "\nMechJeb: brak Aircraft Autopilot."; return; }
             ReleaseAttitude();
-            // kierunek startu = kierunek pasa najbliższy kursowi nosa; lądujemy w tym samym kierunku (próg „za plecami”)
+            patTakeoffOnly = mode == "takeoff"; patJoin = mode == "join" && !vessel.Landed; TakeoffDone = false;
+            // kierunek startu = kierunek pasa najbliższy kursowi nosa; lądujemy w tym samym kierunku (próg „za plecami”).
+            // W locie (dołączenie): kierunek pasa najbliższy kursowi lotu.
             Vector3d a = Surf(rwyLatA, rwyLonA, rwyAlt), b = Surf(rwyLatB, rwyLonB, rwyAlt);
             Vector3d ab = (b - a).normalized, up = a.normalized;
-            Vector3d fwd = (Vector3d)vessel.ReferenceTransform.up; fwd -= up * Vector3d.Dot(fwd, up);
+            Vector3d fwd = patJoin ? (Vector3d)vessel.srf_velocity : (Vector3d)vessel.ReferenceTransform.up; fwd -= up * Vector3d.Dot(fwd, up);
             if (Vector3d.Dot(fwd, ab) >= 0) { thrPos = a; rwyDir = ab; } else { thrPos = b; rwyDir = -ab; }
             Vector3d north = Vector3d.Exclude(up, vessel.mainBody.transform.up).normalized, east = Vector3d.Cross(up, north).normalized;
             rwyHeading = (Math.Atan2(Vector3d.Dot(rwyDir, east), Vector3d.Dot(rwyDir, north)) * 180 / Math.PI + 360) % 360;
@@ -161,20 +188,39 @@ namespace RSSBalancer
             // a wyjście na prostą wypadało w złym miejscu. Teraz: 4. zakręt kończy się na osi pasa ~3 km przed miejscem
             // wejścia na stromą ścieżkę 19° (to samo miejsce co dla orbitalnego Burana), bok z wiatrem jest odpowiednio długi.
             double vStP = StallEas, rhoP = 1.225 * Math.Exp(-PatAlt / 8500.0);
-            double tasP = 1.9 * vStP * Math.Sqrt(1.225 / rhoP);
+            double tasP = VehicleProfile.Current.patSpeedK * vStP * Math.Sqrt(1.225 / rhoP);
             patR = tasP * tasP / (9.81 * Math.Tan(PatBank * Math.PI / 180));
             patDInt = PatAlt / Math.Tan(SteepPathDeg * Math.PI / 180) + SteepPathAim;
-            double W = 2 * patR + 6000, U = patR + 3000, Xb = patDInt + 3000 + patR;
+            VehicleProfile vp = VehicleProfile.Current;
+            double W = 2 * patR + vp.patWidthPad, U = patR + vp.patUpwind, Xb = patDInt + vp.patBasePad + patR;
             patWps.Clear();
             patWps.Add(new Vector2d(len + U, 0));        // koniec prostej startowej – 1. zakręt
             patWps.Add(new Vector2d(len + U, -W));       // koniec odcinka przecinającego – 2. zakręt
             patWps.Add(new Vector2d(-Xb, -W));           // koniec boku z wiatrem – 3. zakręt
             patWps.Add(new Vector2d(-Xb, 0));            // koniec bazy – 4. zakręt (wyjście na oś pasa)
             patWps.Add(new Vector2d(0, 0));              // prosta do progu
-            abOn = false; Afterburner(true, "start i wznoszenie");
+            abOn = false; Afterburner(true, patJoin ? "dołączenie do kręgu" : "start i wznoszenie");
+            UnfoldWings();
             FlightLogger.Event("Krąg: promień zakrętu " + (patR / 1000).ToString("F1", Inv) + " km (przechylenie " + PatBank.ToString("F0", Inv) + "°, TAS ~" + tasP.ToString("F0", Inv) +
                 " m/s), szerokość " + (W / 1000).ToString("F1", Inv) + " km, 4. zakręt kończy się " + ((Xb - patR) / 1000).ToString("F1", Inv) + " km przed progiem, ścieżka 19° od " + (patDInt / 1000).ToString("F1", Inv) + " km");
             patWp = 0; patAirborne = false; patGearUp = false; patFinal = false; airUT = -1; rotTarget = double.NaN; lastPitch = double.NaN;
+            if (patJoin)
+            {
+                // w powietrzu: najbliższy bok kręgu (bez prostej startowej), podwozie już schowane
+                patAirborne = true; patGearUp = true;
+                Vector3d posJ = vessel.CoMD - vessel.mainBody.position, relJ = posJ - thrPos;
+                Vector3d rightJ = Vector3d.Cross(posJ.normalized, rwyDir).normalized;
+                Vector2d P = new Vector2d(Vector3d.Dot(relJ, rwyDir), Vector3d.Dot(relJ, rightJ));
+                double best = double.MaxValue;
+                for (int k = 1; k < patWps.Count; k++)
+                {
+                    Vector2d A0 = patWps[k - 1], B0 = patWps[k], u0 = B0 - A0;
+                    double t = Math.Max(0, Math.Min(1, Vector2d.Dot(P - A0, u0) / Math.Max(1, u0.sqrMagnitude)));
+                    double dd = (A0 + u0 * t - P).magnitude;
+                    if (dd < best) { best = dd; patWp = k; }
+                }
+                FlightLogger.Event("Krąg: dołączenie w locie – najbliższy bok nr " + patWp + " (" + (best / 1000).ToString("F1", Inv) + " km)");
+            }
             foreach (Part p in vessel.parts)
                 foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
                     if (!e.EngineIgnited && e.propellants.Exists(pr => pr.name == "IntakeAir")) e.Activate();
@@ -186,8 +232,8 @@ namespace RSSBalancer
             SetF(ap, "RollLimit", PatBank + 5); SetF(ap, "BankAngle", PatBank);
             SetF(ap, "HeadingTarget", rwyHeading); SetF(ap, "VertSpeedTarget", 0.0);
             Call(ap, "EnableHeadingHold"); Call(ap, "EnableVertSpeedHold");
-            SetF(ap, "SpeedTarget", 200.0); Call(ap, "EnableSpeedHold");
-            patternOn = true; patternPhase = "rozbieg";
+            SetF(ap, "SpeedTarget", patJoin ? Math.Max(50, vessel.srfSpeed) : 200.0); Call(ap, "EnableSpeedHold");
+            patternOn = true; patternPhase = patJoin ? "dołączenie do kręgu" : "rozbieg";
             FlightLogger.Event("Krąg: start z pasa kurs " + rwyHeading.ToString("F0", Inv) + "°, krąg lewy na " + PatAlt.ToString("F0", Inv) + " m");
         }
 
@@ -199,6 +245,43 @@ namespace RSSBalancer
             if (ap == null) return;
             Call(ap, "DisableSpeedHold");
             if (!approachOn) { Call(ap, "DisableVertSpeedHold"); Call(ap, "DisableHeadingHold"); object pool = Users(ap); if (pool != null) PoolCall(pool, "Remove"); }
+        }
+
+        /// <summary>„takeoff”: po oderwaniu wznoszenie kursem pasa (z nadmiaru prędkości) na wysokość kręgu; potem trzymanie
+        /// wysokości, kursu i prędkości kręgu przez autopilot samolotowy MechJeba (dalej steruje okno АП-105).</summary>
+        private void TakeoffClimb(object ap, Vector3d pos, Vector3d up, double h, double easNow, double vSt)
+        {
+            VehicleProfile vp = VehicleProfile.Current;
+            double vs = Math.Max(-vp.climbMax, Math.Min(vp.climbMax, 0.05 * (PatAlt - h)));
+            if (vs > 0) vs = Math.Min(vs, Math.Max(1.0, (easNow - vp.climbK * vSt) * 0.8));
+            if (StallLevel >= 1) vs = Math.Min(vs, 0.0);
+            if (h < 100) vs = Math.Max(vs, 0.0);
+            SetF(ap, "HeadingTarget", rwyHeading);
+            SetF(ap, "VertSpeedTarget", vs);
+            SetF(ap, "RollLimit", 15.0);
+            patternPhase = "start: wznoszenie kursem pasa " + rwyHeading.ToString("F0", Inv) + "°, h " + h.ToString("F0", Inv) + " / " + PatAlt.ToString("F0", Inv) + " m, EAS " + easNow.ToString("F0", Inv) + " m/s";
+            if (Planetarium.GetUniversalTime() > nextALog) { nextALog = Planetarium.GetUniversalTime() + 10; FlightLogger.Event("Krąg: " + patternPhase); }
+            if (h < PatAlt - 30) return;
+            // na wysokości: trzymanie wysokości (MechJeb: AltitudeTarget ASL, VertSpeedTarget = najwyższa prędkość pionowa)
+            SetF(ap, "AltitudeTarget", rwyAlt + PatAlt);
+            SetF(ap, "VertSpeedTarget", 10.0);
+            SetF(ap, "RollLimit", PatBank);
+            Call(ap, "EnableAltitudeHold");
+            patternOn = false; TakeoffDone = true; patternPhase = "";
+            if (abOn) Afterburner(false, "koniec wznoszenia");
+            FlightLogger.Event("Start: wysokość " + h.ToString("F0", Inv) + " m – autopilot trzyma kurs " + rwyHeading.ToString("F0", Inv) + "°, wysokość " + PatAlt.ToString("F0", Inv) + " m, prędkość");
+        }
+
+        /// <summary>Składane skrzydła (MiG-105) przed lotem rozłożone: animacja z profilu na czasie 0.</summary>
+        private void UnfoldWings()
+        {
+            string an = VehicleProfile.Current.foldAnim;
+            if (string.IsNullOrEmpty(an) || vessel == null) return;
+            int n = 0;
+            foreach (Part p in vessel.parts)
+                foreach (ModuleAnimateGeneric m in p.FindModulesImplementing<ModuleAnimateGeneric>())
+                    if (m.animationName == an && m.animTime > 0.5f) { m.Toggle(); n++; }
+            if (n > 0) FlightLogger.Event("Skrzydła rozłożone do lotu (" + n + " szt.)");
         }
 
         private void Pattern()
@@ -216,7 +299,8 @@ namespace RSSBalancer
             StallLevel = StallCheck(out easNow, out vSt, out aoaNow);
             // prędkość jak Buran w kręgu: ~1,9× przeciągnięcia (EAS), przeliczona na prędkość prawdziwą
             double rho = Math.Max(0.05, vessel.atmDensity);
-            double easT = 1.9 * vSt;
+            VehicleProfile vp = VehicleProfile.Current;
+            double easT = vp.patSpeedK * vSt;
             SetF(ap, "SpeedTarget", easT * Math.Sqrt(1.225 / rho));
 
             if (!patAirborne)
@@ -225,7 +309,7 @@ namespace RSSBalancer
                 // Przy oderwaniu 1,45× (113 m/s) trzymanie nosa „w dół” dociskało go do pasa → podskoki, uderzenie nosem,
                 // przewrotka. Teraz obrót od ~0,95× przeciągnięcia (wg wzoru), łagodnie do 7°, a po pierwszym oderwaniu
                 // nasz FBW trzyma kąt (z tłumieniem) aż do 30 m – bez pchania nosa w dół przy ziemi.
-                double vr = 0.95 * vSt;
+                double vr = vp.vrK * vSt;
                 HookSteer();
                 steerHdg = CenterlineHeading(pos, up);
                 SetF(ap, "HeadingTarget", steerHdg);
@@ -239,14 +323,15 @@ namespace RSSBalancer
                 // przy nosie 12° i +10 m/s – autopilot pchnął nos do −18° i Buran uderzył w ziemię. Lot 2026-11-21 20:48
                 // (udany) oddawał przy 98 m/s, nos 4°, spokojnie.
                 bool calm = Math.Abs(fbwPitchRate) < 3.0 && easNow > 1.2 * vSt;
-                if (!vessel.Landed && ((h > 40 && calm) || h > 120))
+                if (!vessel.Landed && ((h > vp.handoverH && calm) || h > vp.handoverHMax))
                 { patAirborne = true; steerHdg = double.NaN; takeoffRoll = false; FlightLogger.Event("Krąg: oderwanie, EAS " + easNow.ToString("F0", Inv) + " m/s, h " + h.ToString("F0", Inv) + " m"); }
                 return;
             }
-            if (!patGearUp && h > 150) { patGearUp = true; vessel.ActionGroups.SetGroup(KSPActionGroup.Gear, false); FlightLogger.Event("Krąg: podwozie schowane"); }
+            if (!patGearUp && h > vp.gearUpH) { patGearUp = true; vessel.ActionGroups.SetGroup(KSPActionGroup.Gear, false); FlightLogger.Event("Krąg: podwozie schowane"); }
             // jak w OK-GLI: dopalacz do startu i wznoszenia, na wysokości kręgu tryb maksymalny bez dopalacza
             if (abOn && h > PatAlt - 150) Afterburner(false, "wysokość kręgu " + h.ToString("F0", Inv) + " m");
             if (patFinal) { PatternFinal(ap, pos, up, x, h, easNow, vSt); return; }
+            if (patTakeoffOnly) { TakeoffClimb(ap, pos, up, h, easNow, vSt); return; }
 
             // prowadzenie po bokach kręgu: kurs boku + poprawka na odchylenie boczne, zakręt R przed narożnikiem
             Vector3d rightT = Vector3d.Cross(up, rwyDir).normalized;      // prawdziwe „w prawo” (jak RunwayFrame)
@@ -257,11 +342,11 @@ namespace RSSBalancer
             double legHdg = rwyHeading + Math.Atan2(u.y, u.x) * 180 / Math.PI;
             double hdg = (legHdg - Math.Atan2(e, 2500) * 180 / Math.PI + 720) % 360;
             double dist = Math.Max(0, remain);
-            double vs = Math.Max(-25, Math.Min(25, 0.05 * (PatAlt - h)));
+            double vs = Math.Max(-vp.climbMax, Math.Min(vp.climbMax, 0.05 * (PatAlt - h)));
             // Wznoszenie tylko z nadmiaru prędkości: Buran z dwoma AL-31 ma ciąg/ciężar ~0,3 – lot 2026-11-21 15:49 wznosił
             // się 25–30 m/s zaraz po oderwaniu, zgubił prędkość, ochrona przed przeciągnięciem kazała schodzić −10 m/s
             // i Buran uderzył w ziemię. Teraz: poniżej 1,6× przeciągnięcia prawie płasko (rozpędzanie), wyżej stopniowo.
-            if (vs > 0) vs = Math.Min(vs, Math.Max(1.0, (easNow - 1.55 * vSt) * 0.8));
+            if (vs > 0) vs = Math.Min(vs, Math.Max(1.0, (easNow - vp.climbK * vSt) * 0.8));
             if (StallLevel >= 1)
             {
                 // nisko nie wolno nurkować: lot poziomy i rozpędzanie; wysoko jak dotąd – w dół po prędkość
@@ -314,11 +399,18 @@ namespace RSSBalancer
             if (Planetarium.GetUniversalTime() > nextALog) { nextALog = Planetarium.GetUniversalTime() + 5; FlightLogger.Event("Krąg: " + patternPhase); }
             // pochylanie na ścieżkę zaczynamy ~350 m wcześniej – zejście z lotu poziomego do −19° trwa kilkanaście sekund
             // (lot 2026-11-22 02:18: skok zadanej prędkości pionowej z 0 na −52 m/s → gwałtowne pchnięcie, α 25°, korkociąg)
-            if (h < ht - 350 && d > 2500) return;
+            if (h < ht - VehicleProfile.Current.patPathLead && d > 2500) return;
+            patternOn = false; patFinal = false;
+            if (VehicleProfile.Current.powered)
+            {
+                // samolot z silnikiem (MiG-105): ścieżka z automatem ciągu – silnik pracuje do przyziemienia
+                FlightLogger.Event("Krąg: na ścieżce " + SteepPathDeg.ToString("F1", Inv) + "° (d " + (d / 1000).ToString("F1", Inv) + " km, h " + h.ToString("F0", Inv) + " m) – podejście z silnikiem");
+                StartApproach();
+                return;
+            }
             // na ścieżce: silniki wyłączone – dalej jak Buran, bez napędu
             Call(ap, "DisableSpeedHold");
             JetsOff();
-            patternOn = false; patFinal = false;
             FlightLogger.Event("Krąg: na ścieżce 19° (d " + (d / 1000).ToString("F1", Inv) + " km, h " + h.ToString("F0", Inv) + " m) – silniki wyłączone, podejście jak Buran");
             StartApproach();
         }
@@ -413,7 +505,7 @@ namespace RSSBalancer
 
         private void SteerFbw(FlightCtrlState s)
         {
-            if (patternOn) ThrustLineFix();
+            if (patternOn && VehicleProfile.Current.thrustLineFix) ThrustLineFix();
             if (double.IsNaN(steerHdg) || vessel == null || !vessel.Landed) return;
             Vector3d up = (vessel.CoMD - vessel.mainBody.position).normalized;
             Vector3d north = Vector3d.Exclude(up, vessel.mainBody.transform.up).normalized, east = Vector3d.Cross(up, north).normalized;
@@ -442,7 +534,7 @@ namespace RSSBalancer
                     // cel rośnie od bieżącego kąta o 1,5°/s do 7°; PD z tłumieniem prędkości kątowej, przy ziemi nos najwyżej lekko w dół
                     if (double.IsNaN(rotTarget)) rotTarget = Math.Max(0.5, pitchDeg);
                     // obrót szybciej (3°/s) – Buran ma zejść z pasa zdecydowanie, zanim zacznie podskakiwać na podwoziu
-                    rotTarget = Math.Min(7.0, rotTarget + 3.0 * dt);
+                    rotTarget = Math.Min(VehicleProfile.Current.rotDeg, rotTarget + 3.0 * dt);
                     float lo = vessel.Landed || vessel.radarAltitude < 15 ? -0.08f : -0.25f;
                     s.pitch = Mathf.Clamp((float)((rotTarget - pitchDeg) * 0.06 - rate * 0.10), lo, 0.4f);
                 }

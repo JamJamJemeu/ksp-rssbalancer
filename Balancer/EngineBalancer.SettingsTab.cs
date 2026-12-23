@@ -42,6 +42,8 @@ namespace RSSBalancer
             if (crt != BuranCrt.Show) BuranCrt.Show = crt;
             bool pa3 = Check(Pa3Plotter.Show, "Planszet ПА-3 – mapa: pas, krąg, ścieżka 19° i ślad lotu");
             if (pa3 != Pa3Plotter.Show) Pa3Plotter.Show = pa3;
+            bool ap5 = Check(Ap105Panel.Show, "Autopilot АП-105 (MiG-105) – tryby СТАБ/КУРС/ВЫС/СКОР/ВЕРТ, zadajniki, przyrządy, programy ВЗЛЁТ/КРУГ/ЗАХОД (sam się pokazuje dla MiG-105)");
+            if (ap5 != Ap105Panel.Show) Ap105Panel.Show = ap5;
             bool us = Check(AirspeedIndicator.Show, "Prędkościomierz УС – prędkość przyrządowa w km/h albo węzłach");
             if (us != AirspeedIndicator.Show) AirspeedIndicator.Show = us;
             bool tl = Check(BalancerSettings.Timeline, "Oś czasu lotu w porównaniu z oryginałem (Sojuz, Energia)");
