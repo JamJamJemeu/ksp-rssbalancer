@@ -37,6 +37,9 @@ namespace RSSBalancer
         private static string progTakeoff = "MiG105_start.cfg", progCircuit = "MiG105_krag.cfg", progJoin = "MiG105_zachod.cfg";
         private static string autoShowParts = "MiG105";
         private static int bankSel = 2;
+        private static float scale = 1f;                  // skala okna (uchwyt w prawym dolnym rogu, jak telemetria i mapa)
+        private const float MinScale = 0.5f, MaxScale = 1.6f;
+        private bool resizing;
         private static string lang = "";
 
         // stan autopilota
@@ -62,6 +65,7 @@ namespace RSSBalancer
             if ((s = P.Get("progJoin")) != null) progJoin = s.Trim();
             if ((s = P.Get("autoShowParts")) != null) autoShowParts = s.Trim();
             int b; if (int.TryParse(P.Get("bank"), out b)) bankSel = Mathf.Clamp(b, 0, Banks.Length - 1);
+            float sc; if (float.TryParse(P.Get("scale"), NumberStyles.Float, Inv, out sc)) scale = Mathf.Clamp(sc, MinScale, MaxScale);
             string lg = P.Get("lang"); if (lg == "pl" || lg == "ru") lang = lg;
             Save(false);
         }
@@ -70,6 +74,7 @@ namespace RSSBalancer
         {
             P.Set("progTakeoff", progTakeoff); P.Set("progCircuit", progCircuit); P.Set("progJoin", progJoin);
             P.Set("autoShowParts", autoShowParts); P.Set("bank", bankSel.ToString(Inv)); P.Set("lang", lang);
+            P.Set("scale", scale.ToString("F3", Inv));
             if (write) P.Save();
         }
 
@@ -79,6 +84,7 @@ namespace RSSBalancer
 
         private void Update()
         {
+            Resize();
             Vessel v = FlightGlobals.ActiveVessel;
             if (v != lastVessel)
             {
@@ -270,7 +276,23 @@ namespace RSSBalancer
             if (!Show || v == null) return;
             if (Hud.Hidden && !BalancerSettings.TelemetryOnF2) return;
             TelemetryWindow.EnsureSkin();
+            P.Scale = scale;
+            Matrix4x4 old = GUI.matrix;
+            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
             P.Moved(GUI.Window(WindowId, P.Place(W, H), DrawWindow, "", GUIStyle.none));
+            GUI.matrix = old;
+        }
+
+        /// <summary>Przeciąganie uchwytu w prawym dolnym rogu zmienia skalę okna (lewy górny róg zostaje w miejscu).</summary>
+        private void Resize()
+        {
+            if (!resizing) return;
+            if (!Input.GetMouseButton(0)) { resizing = false; Save(); return; }
+            float left = P.Rect.x * scale, top = P.Rect.y * scale;
+            float mx = Input.mousePosition.x, my = Screen.height - Input.mousePosition.y;
+            float ns = Mathf.Clamp(Math.Max((mx - left) / W, (my - top) / H), MinScale, MaxScale);
+            scale = ns; P.Scale = ns;
+            P.Rect.x = left / ns; P.Rect.y = top / ns;
         }
 
         private void DrawWindow(int id)
@@ -365,6 +387,10 @@ namespace RSSBalancer
                      L("V ", "V ") + ias.ToString("0", Inv) + L(" КМ/Ч  H ", " KM/H  H ") + alt.ToString("0", Inv) + L(" М  VY ", " M  VY ") + vs.ToString("+0.0;-0.0", Inv) + L(" М/С  ТЯГА ", " M/S  CIĄG ") + ThrustPct(v).ToString("0", Inv) + "%";
             }
             PanelArt.Status(new Rect(30, 538, 700, 44), Fit(l1.ToUpperInvariant(), 13, 680), Fit((l2 ?? "").ToUpperInvariant(), 13, 680));
+            Rect grip = new Rect(W - 24, H - 24, 20, 20);
+            if (SovietSkin.Grip != null) GUI.DrawTexture(grip, SovietSkin.Grip);
+            if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && grip.Contains(Event.current.mousePosition))
+            { resizing = true; Event.current.Use(); }
             GUI.DragWindow(new Rect(0, 0, W, 10));
         }
 

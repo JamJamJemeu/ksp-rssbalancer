@@ -315,7 +315,11 @@ namespace RSSBalancer
                 SetF(ap, "HeadingTarget", steerHdg);
                 double nowUT = Planetarium.GetUniversalTime();
                 if (!vessel.Landed && airUT < 0) { airUT = nowUT; FlightLogger.Event("Krąg: koła w powietrzu, EAS " + easNow.ToString("F0", Inv) + " m/s, h " + h.ToString("F0", Inv) + " m"); }
-                takeoffRoll = true; takeoffRotate = easNow > vr || airUT >= 0;
+                // Lot MiG-105 2026-12-23 15:43: podskok na pasie przy 26 m/s (koła na chwilę „w powietrzu”) uznany za
+                // oderwanie – FBW zadał 7° przy 0,4× prędkości obrotu, płozy uderzyły w pas i samolot się rozbił.
+                // Podskok przed prędkością obrotu to nie oderwanie: z powrotem na kołach = dalej rozbieg.
+                if (vessel.Landed && airUT >= 0 && easNow < 0.9 * vr) { airUT = -1; rotTarget = double.NaN; lastPitch = double.NaN; FlightLogger.Event("Krąg: podskok na pasie przy EAS " + easNow.ToString("F0", Inv) + " m/s – dalej rozbieg"); }
+                takeoffRoll = true; takeoffRotate = easNow > vr || (airUT >= 0 && easNow > 0.9 * vr);   // podskok przy małej prędkości nie obraca
                 SetF(ap, "VertSpeedTarget", takeoffRotate ? 2.0 : 0.0);
                 patternPhase = (airUT >= 0 ? "oderwanie – trzymam 7°, h " + h.ToString("F0", Inv) + " m" : "rozbieg") + "  EAS " + easNow.ToString("F0", Inv) + " / obrót " + vr.ToString("F0", Inv) + " m/s";
                 // Oddanie sterowania autopilotowi kręgu dopiero gdy Buran naprawdę leci: ≥ 40 m, nos uspokojony, prędkość
