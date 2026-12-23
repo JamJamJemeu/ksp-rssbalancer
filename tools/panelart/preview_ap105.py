@@ -61,7 +61,7 @@ for i, x in enumerate([522, 584, 646]):
     sprite_at(c, 'lamp_amber_%d' % (1 if i == 1 else 0), x, 244, 14 / 30); sprite_at(c, 'rbtn', x, 270, 32 / 36)
 sprite_at(c, 'rbtn_red', 715, 270, 34 / 36)
 # --- ОГР. КРЕНА: pokrętło
-for i, x in enumerate([646, 690, 734]): sprite_at(c, 'lamp_amber_%d' % (1 if i == 2 else 0), x, 356, 12 / 30)
+for i, x in enumerate([628, 672, 716]): sprite_at(c, 'lamp_amber_%d' % (1 if i == 2 else 0), x, 356, 12 / 30)
 sprite_at(c, 'rbtn', 710, 466, 28 / 36)
 for x, w in zip([30, 200, 370, 520], [51, 81, 51, 51]):
     sprite_at(c, 'rbtn', 0, 0, 0.01)

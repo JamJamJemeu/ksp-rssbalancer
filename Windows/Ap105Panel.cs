@@ -29,7 +29,7 @@ namespace RSSBalancer
         private const float ModeY = 157;
         private static readonly float[] ProgX = { 522, 584, 646 };
         private const float ProgY = 270;
-        private static readonly float[] BankX = { 646, 690, 734 };
+        private static readonly float[] BankX = { 628, 672, 716 };
         private static readonly float[] SetX = { 30, 200, 370, 520 };
         private const float SetY = 444;
         private static readonly int[] Banks = { 10, 20, 30 };

@@ -46,9 +46,10 @@ def case(cx, cy, r):
         s += screw(int(cx + dx * (R - 4) - 6), int(cy + dy * (R - 4) - 6))
     return s
 
-def blk(x, y, w, h, title=None, wear='side'):
+def blk(x, y, w, h, title=None, wear='side', top_only=False):
     s = '<div class="an-blk an-sidepl wear-%s" style="position:absolute;left:%dpx;top:%dpx;width:%dpx;height:%dpx;padding:0;flex:none"></div>' % (wear, x, y, w, h)
-    for sx, sy in [(x + 5, y + 5), (x + w - 18, y + 5), (x + 5, y + h - 18), (x + w - 18, y + h - 18)]:
+    pts = [(x + 5, y + h // 2 - 6), (x + w - 18, y + h // 2 - 6)] if h < 100 else [(x + 5, y + 5), (x + w - 18, y + 5)] + ([] if top_only else [(x + 5, y + h - 18), (x + w - 18, y + h - 18)])
+    for sx, sy in pts:
         s += screw(sx, sy)
     if title: s += T(x, y + 17, w, title, 12, gap=2.2)
     return s
@@ -57,7 +58,7 @@ def blk(x, y, w, h, title=None, wear='side'):
 MODES = ['СТАБ', 'КУРС', 'ВЫС', 'СКОР', 'ВЕРТ']
 MODE_X = [510, 560, 610, 660, 710]; MODE_Y = 150
 PROGS = ['ВЗЛЁТ', 'КРУГ', 'ЗАХОД']; PROG_X = [522, 584, 646]; PROG_Y = 270
-BANK_X = [646, 690, 734]
+BANK_X = [628, 672, 716]
 SET_X = [30, 200, 370, 520]; SET_Y = 444
 SETS = ['КУРС, °', 'ВЫСОТА, М', 'СКОРОСТЬ, КМ/Ч', 'ВЕРТ., М/С']
 
@@ -70,7 +71,7 @@ def ap105():
         b += case(cx, cy, r)
         b += plate(cx, cy + r + 20, PLATES[n])
     # blok АВТОПИЛОТ
-    b += blk(480, 10, 270, 190, 'АВТОПИЛОТ  АП-105')
+    b += blk(480, 10, 270, 190, 'АВТОПИЛОТ  АП-105', top_only=True)
     b += T(520, 113, 80, 'ВКЛ АП', 9, gap=1.4)
     b += T(610, 96, 80, 'ВКЛЮЧЕН', 9, gap=1.4)
     b += T(670, 96, 80, 'ГОТОВ', 9, gap=1.4)
@@ -85,7 +86,7 @@ def ap105():
     b += T(685, PROG_Y + 28, 60, 'ОТКЛ', 9, gap=1.2)
     # blok ОГРАНИЧЕНИЕ КРЕНА
     b += blk(480, 340, 270, 50, None, wear='low')
-    b += T(494, 365, 130, 'ОГРАН. КРЕНА', 10, 'left', gap=1.6)
+    b += T(500, 365, 130, 'ОГРАН. КРЕНА', 10, 'left', gap=1.6)
     for x, t in zip(BANK_X, ['10°', '20°', '30°']):
         b += T(x - 20, 376, 40, t, 10)
     # blok ЗАДАТЧИКИ
