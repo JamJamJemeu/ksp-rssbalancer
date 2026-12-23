@@ -40,6 +40,11 @@ namespace RSSBalancer
         private static Dictionary<string, string> display;                 // klucz koloru → nazwa
         private static HashSet<string> mixedParts;                         // nazwy części z wariantami stock zmieniającymi model
         private static Dictionary<string, List<string>> partBases;         // nazwa części → tekstury bazowe (z prefabrykatu)
+        // Tantares kopiuje atlasy do folderów części (texture_lepus_general_1 jest i przy nodze, i przy antenie LK) – tekstura
+        // bazowa to więc „atlas”: ta sama nazwa pliku i rozmiar w dowolnym folderze. Krótkie nazwy (a1, n1, a2e) są w każdym
+        // folderze inne – tam liczy się pełna ścieżka.
+        private static Dictionary<string, string> idOfUrl, repUrl;          // url → id atlasu, id → pierwszy url
+        private static Dictionary<string, List<string>> urlsOfId;
 
         private static readonly HashSet<string> NonColour = new HashSet<string> { "nrm", "normal", "norm", "n", "emi", "emissive", "emit", "em", "s", "spec", "specular", "glow", "mask", "ao", "bump", "alpha", "mat", "metal", "rough", "illum", "light", "lights" };
         private static readonly Dictionary<string, string> Pl = new Dictionary<string, string>
@@ -52,6 +57,20 @@ namespace RSSBalancer
         };
 
         private static string Url(Texture t) { return t != null ? t.name.Replace('\\', '/') : null; }
+        private static readonly System.Text.RegularExpressions.Regex Generic = new System.Text.RegularExpressions.Regex(@"^[a-z]{0,3}[0-9]+[a-z]?$");
+        private static string Id(string url)
+        {
+            if (url == null) return null;
+            string id; if (idOfUrl.TryGetValue(url, out id)) return id;
+            string sh = Short(url).ToLowerInvariant();
+            Texture2D t = GameDatabase.Instance.GetTexture(url, false);
+            id = t != null && !Generic.IsMatch(sh) && sh.Length >= 6 ? "~" + sh + "@" + t.width + "x" + t.height : url;
+            idOfUrl[url] = id;
+            if (!repUrl.ContainsKey(id)) repUrl[id] = url;
+            List<string> l; if (!urlsOfId.TryGetValue(id, out l)) urlsOfId[id] = l = new List<string>();
+            if (!l.Contains(url)) l.Add(url);
+            return id;
+        }
         private static string Short(string url) { int i = url.LastIndexOf('/'); return i >= 0 ? url.Substring(i + 1) : url; }
 
         /// <summary>Nazwa koloru → klucz wspólny dla zestawów (tantares_green, c_green, Green, TantaresLV Green → green).</summary>
@@ -88,7 +107,7 @@ namespace RSSBalancer
             if (GameDatabase.Instance.GetTexture(texUrl, false) == null) return;   // wariant bez pliku – pomijam
             BaseInfo bi; if (!index.TryGetValue(baseUrl, out bi)) index[baseUrl] = bi = new BaseInfo();
             if (!bi.opt.ContainsKey(k)) bi.opt[k] = texUrl;
-            if (texUrl != baseUrl && !variantToBase.ContainsKey(texUrl)) variantToBase[texUrl] = baseUrl;
+            if (Id(texUrl) != baseUrl && !variantToBase.ContainsKey(texUrl)) variantToBase[texUrl] = baseUrl;
             if (!display.ContainsKey(k)) display[k] = Show(k, raw);
         }
 
@@ -103,6 +122,7 @@ namespace RSSBalancer
         {
             index = new Dictionary<string, BaseInfo>(); variantToBase = new Dictionary<string, string>(); display = new Dictionary<string, string>();
             mixedParts = new HashSet<string>(); partBases = new Dictionary<string, List<string>>();
+            idOfUrl = new Dictionary<string, string>(); repUrl = new Dictionary<string, string>(); urlsOfId = new Dictionary<string, List<string>>();
             var folders = new List<string>();
             foreach (ConfigNode n in GameDatabase.Instance.GetConfigNodes("RSSB_KOLORY")) foreach (string f in n.GetValues("folder")) folders.Add(f.Trim().TrimEnd('/'));
             var allTex = new List<string>();
@@ -123,7 +143,7 @@ namespace RSSBalancer
                         string u = Url(m.GetTexture("_MainTex"));
                         if (!string.IsNullOrEmpty(u)) mats.Add(new KeyValuePair<string, string>(m.name.Replace(" (Instance)", ""), u));
                     }
-                var pb = new List<string>(); foreach (var kv in mats) if (!pb.Contains(kv.Value)) pb.Add(kv.Value);
+                var pb = new List<string>(); foreach (var kv in mats) { Id(kv.Value); if (!pb.Contains(kv.Value)) pb.Add(kv.Value); }
                 partBases[ap.name] = pb;
                 ConfigNode pc = ap.partConfig;
                 if (pc == null) continue;
@@ -139,7 +159,7 @@ namespace RSSBalancer
                                 string tex = tx.GetValue("texture"), cur = tx.GetValue("currentTexture");
                                 string sp = tx.GetValue("shaderProperty");
                                 if (string.IsNullOrEmpty(tex) || !string.IsNullOrEmpty(sp) && sp != "_MainTex" || tx.GetValue("isNormalMap") == "true") continue;
-                                foreach (string b in pb) if (string.IsNullOrEmpty(cur) || Short(b) == cur) Add(b, raw, tex);
+                                foreach (var kv in mats) if (string.IsNullOrEmpty(cur) || Short(kv.Value) == cur) Add(Id(kv.Value), raw, tex);
                             }
                         }
                     else if (mn == "ModulePartVariants")
@@ -155,29 +175,28 @@ namespace RSSBalancer
                             {
                                 string tex = tx.GetValue("mainTextureURL"), mat = tx.GetValue("materialName");
                                 if (string.IsNullOrEmpty(tex)) continue;
-                                foreach (var kv in mats) if (string.IsNullOrEmpty(mat) || kv.Key == mat) Add(kv.Value, raw, tex);
+                                foreach (var kv in mats) if (string.IsNullOrEmpty(mat) || kv.Key == mat) Add(Id(kv.Value), raw, tex);
                             }
                         }
                         string braw = mod.GetValue("baseThemeName");
-                        if (!string.IsNullOrEmpty(braw)) foreach (string b in pb) Add(b, braw, b);
+                        if (!string.IsNullOrEmpty(braw)) foreach (var kv in mats) Add(Id(kv.Value), braw, kv.Value);
                     }
                 }
             }
             // pliki obok bazy: <baza>_<kolor> (bez map normalnych, emisji, połysku i samych numerów)
             var bl = new List<string>();
-            foreach (var kv in partBases) foreach (string b in kv.Value) if (!bl.Contains(b)) bl.Add(b);
-            foreach (string b in bl)
+            foreach (var kv in partBases) foreach (string u in kv.Value) if (!bl.Contains(u)) bl.Add(u);
+            foreach (string bu in bl)
             {
-                string pre = b + "_";
+                if (variantToBase.ContainsKey(bu)) continue;        // na prefabrykacie był już wariant innej tekstury
+                string b = Id(bu), pre = bu + "_";
                 int i = allTex.BinarySearch(pre, StringComparer.Ordinal); if (i < 0) i = ~i;
                 for (; i < allTex.Count && allTex[i].StartsWith(pre, StringComparison.Ordinal); i++)
                 {
-                    string suf = allTex[i].Substring(pre.Length);
-                    string sl = suf.ToLowerInvariant();
-                    if (suf.Contains("/") || NonColour.Contains(sl) || sl.Length == 0 || char.IsDigit(sl[0]) && sl.TrimStart('0', '1', '2', '3', '4', '5', '6', '7', '8', '9').Length == 0) continue;
+                    string suf = allTex[i].Substring(pre.Length), sl = suf.ToLowerInvariant();
+                    if (sl.Length == 0 || suf.Contains("/") || sl.TrimStart('0', '1', '2', '3', '4', '5', '6', '7', '8', '9').Length == 0) continue;
                     bool nonc = false; foreach (string w in sl.Split('_')) if (NonColour.Contains(w)) nonc = true;
                     if (nonc) continue;
-                    if (variantToBase.ContainsKey(b)) continue;     // „baza” jest sama wariantem innej tekstury
                     Add(b, suf, allTex[i]);
                 }
             }
@@ -194,7 +213,7 @@ namespace RSSBalancer
                 foreach (var kv in partBases)
                 {
                     var keys = new SortedSet<string>(StringComparer.Ordinal);
-                    foreach (string b in kv.Value) { string bb; if (variantToBase.TryGetValue(b, out bb)) b2(bb, keys); else b2(b, keys); }
+                    foreach (string u in kv.Value) { string bb = BaseOf(u); if (bb != null) b2(bb, keys); }
                     if (keys.Count > 0) withOpt++;
                     lines.Add(kv.Key + (mixedParts.Contains(kv.Key) ? " [warianty modelu]" : "") + " | " + keys.Count + " | " + string.Join(", ", keys) + " | bazy: " + string.Join(", ", kv.Value.ToArray()));
                 }
@@ -226,13 +245,14 @@ namespace RSSBalancer
         {
             if (url == null) return null;
             string b; if (variantToBase.TryGetValue(url, out b)) return b;
-            return index.ContainsKey(url) ? url : null;
+            string id = Id(url);
+            return index.ContainsKey(id) ? id : null;
         }
 
         public override void OnStart(StartState state)
         {
             if (!HighLogic.LoadedSceneIsEditor && !HighLogic.LoadedSceneIsFlight) return;
-            if (index == null) { try { Build(); } catch (Exception e) { Debug.LogException(e); index = new Dictionary<string, BaseInfo>(); variantToBase = new Dictionary<string, string>(); display = new Dictionary<string, string>(); mixedParts = new HashSet<string>(); partBases = new Dictionary<string, List<string>>(); } }
+            if (index == null) { try { Build(); } catch (Exception e) { Debug.LogException(e); index = new Dictionary<string, BaseInfo>(); variantToBase = new Dictionary<string, string>(); display = new Dictionary<string, string>(); mixedParts = new HashSet<string>(); partBases = new Dictionary<string, List<string>>(); idOfUrl = new Dictionary<string, string>(); repUrl = new Dictionary<string, string>(); urlsOfId = new Dictionary<string, List<string>>(); } }
             mixedVariants = part.partInfo != null && mixedParts.Contains(part.partInfo.name);
             bases.Clear();
             List<string> pb;
@@ -293,7 +313,8 @@ namespace RSSBalancer
                     if (m == null || !m.HasProperty("_MainTex")) continue;
                     string u = Url(m.GetTexture("_MainTex")), b = BaseOf(u);
                     if (b == null || !bases.Contains(b)) continue;
-                    string want; if (kolor == "" || !index[b].opt.TryGetValue(kolor, out want)) want = b;
+                    string want;
+                    if (kolor == "" || !index[b].opt.TryGetValue(kolor, out want)) want = Id(u) == b ? u : repUrl[b];   // domyślnie: atlas bazowy
                     if (want == u) continue;
                     Texture t = GameDatabase.Instance.GetTexture(want, false);
                     if (t == null) continue;
