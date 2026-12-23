@@ -48,7 +48,6 @@ g = (abs(vs) / 10 * 90) if abs(vs) <= 10 else 90 + (abs(vs) - 10) / 20 * 70
 needle(c, 85, 300, -90 + (g if vs >= 0 else -g), 50)
 rot_paste(c, 'ap105_card', 240, 300, -hdg)
 a = bug - hdg; s, k = math.sin(math.radians(a)), -math.cos(math.radians(a))
-ImageDraw.Draw(c).polygon([P(240 + s * 50, 300 + k * 50), P(240 + s * 58 + k * 5, 300 + k * 58 - s * 5), P(240 + s * 58 - k * 5, 300 + k * 58 + s * 5)], fill=(240, 160, 32, 255))
 paste(c, img('ap105_pnp'), 240 - 70, 300 - 70)
 paste(c, img('ap105_ob'), 395 - 60, 300 - 60); needle(c, 395, 300, -135 + thr / 110 * 270, 50)
 # --- АВТОПИЛОТ
@@ -65,9 +64,20 @@ for i, x in enumerate([628, 672, 716]): sprite_at(c, 'lamp_amber_%d' % (1 if i =
 sprite_at(c, 'rbtn', 710, 466, 28 / 36)
 for x, w in zip([30, 200, 370, 520], [51, 81, 51, 51]):
     sprite_at(c, 'rbtn', 0, 0, 0.01)
-for i, (x, t) in enumerate(zip([30, 200, 370, 520], ['243', '00500', '345', '+00'])):
-    counter(c, x, 444, t, True)
-text(c, 380, 560, 'ВКЛ  СТАБ.ОТКЛ  КУРС 250  ВЫС 500 М  СКОР 345 КМ/Ч', 13, (255, 174, 32))
-text(c, 40, 574, 'КРУГ: ПРОСТАЯ ДО ВЫХОДА НА ГЛИССАДУ  D 6.1 КМ', 13, (255, 174, 32))
+def rock(x, y, g):
+    fill(c, (x, y, 22, 16), (21, 22, 23, 255)); fill(c, (x + 1, y + 1, 20, 7), (44, 46, 48, 255))
+    d = ImageDraw.Draw(c); cx, cy = x + 11, y + 8
+    pts = [(cx, cy - 4), (cx - 5, cy + 3), (cx + 5, cy + 3)] if g == 'u' else [(cx, cy + 4), (cx - 5, cy - 3), (cx + 5, cy - 3)]
+    d.polygon([P(*q) for q in pts], fill=(217, 213, 194, 255))
+def bug(cx, cy, ang, r):
+    a = math.radians(ang); dx, dy = math.sin(a), -math.cos(a); nx, ny = -dy, dx
+    ImageDraw.Draw(c).polygon([P(cx + dx * (r - 9), cy + dy * (r - 9)), P(cx + dx * (r + 1) + nx * 6, cy + dy * (r + 1) + ny * 6), P(cx + dx * (r + 1) - nx * 6, cy + dy * (r + 1) - ny * 6)], fill=(240, 160, 32, 255))
+bug(85, 112, -150 + 360 / 800 * 300, 66); bug(395, 112, 500 / 1000 * 360, 66); bug(240, 300, bug_rel := (250 - 243), 59)
+now = ['243°', '512 М', '345 КМ/Ч', '+2 М/С']
+for i, (x, t, w) in enumerate(zip([30, 200, 370, 520], ['250', '00500', '360', '+05'], [51, 81, 51, 51])):
+    counter(c, x, 444, t, True); rock(x + w + 10, 442, 'u'); rock(x + w + 10, 462, 'd')
+    text(c, x + 2, 494, 'ТЕК. ' + now[i], 9, (190, 199, 184))
+text(c, 40, 550, 'АП ВКЛ  КУРС 250  ВЫС 500  СКОР 360  КРЕН МАКС 30°', 13, (255, 174, 32))
+text(c, 40, 568, 'V 345 КМ/Ч  H 512 М  VY +2.0 М/С  ТЯГА 62%', 13, (255, 174, 32))
 c.save('/tmp/mig/ap105_preview.png')
 print('ok')

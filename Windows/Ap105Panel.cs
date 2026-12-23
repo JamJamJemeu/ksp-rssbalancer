@@ -444,6 +444,7 @@ namespace RSSBalancer
             // УС
             Vector2 cu = new Vector2(85, 112);
             PanelArt.SpriteAt("ap105_us", cu);
+            Bug(cu, (float)(-150 + Math.Max(0, Math.Min(800, spdSet)) / 800 * 300), 66);
             Hand(cu, (float)(-150 + Math.Max(0, Math.Min(830, ias)) / 800 * 300), 56);
             // АГД
             Vector2 ca = new Vector2(240, 112);
@@ -456,6 +457,7 @@ namespace RSSBalancer
             // ВД-10
             Vector2 cv = new Vector2(395, 112);
             PanelArt.SpriteAt("ap105_vd", cv);
+            Bug(cv, (float)(Math.Max(0, altSet) % 1000 / 1000 * 360), 66);
             Hand(cv, (float)(Math.Max(0, alt) / 10000 * 360), 34, 4.5f, 6);
             Hand(cv, (float)(Math.Max(0, alt) % 1000 / 1000 * 360), 56);
             // ВАР (0 na lewo, wznoszenie w górę)
@@ -469,15 +471,46 @@ namespace RSSBalancer
             GUIUtility.RotateAroundPivot((float)-hdg, cp);
             PanelArt.SpriteAt("ap105_card", cp);
             GUI.matrix = m0;
-            GUIUtility.RotateAroundPivot((float)(hdgSet - hdg), cp);
-            Draw.Fill(new Rect(cp.x - 4, cp.y - 58, 8, 7), Orange);
-            Draw.Fill(new Rect(cp.x - 1, cp.y - 51, 2, 6), Orange);
             GUI.matrix = m0;
+            Bug(cp, (float)(hdgSet - hdg), 59);
             PanelArt.SpriteAt("ap105_pnp", cp);
             // ОБОРОТЫ (ciąg silnika w % – w KSP silnik nie ma obrotów)
             Vector2 co = new Vector2(395, 300);
             PanelArt.SpriteAt("ap105_ob", co);
             Hand(co, (float)(-135 + Math.Min(110, ThrustPct(v)) / 110 * 270), 50);
+
+            // klik w tarczę: УС – prędkość zadana, ВД – setki metrów zadanej wysokości, ПНП – kurs zadany
+            Event e = Event.current;
+            if (e.type == EventType.MouseDown && e.button == 0)
+            {
+                float a;
+                if (DialClick(cu, 66, e.mousePosition, out a)) { spdSet = Math.Round(Math.Max(0, Math.Min(800, (a + 150) / 300 * 800)) / 5) * 5; e.Use(); }
+                else if (DialClick(cv, 66, e.mousePosition, out a)) { altSet = Math.Floor(Math.Max(0, altSet) / 1000) * 1000 + Math.Round(Mod(a, 360) / 360 * 1000 / 10) * 10; e.Use(); }
+                else if (DialClick(cp, 70, e.mousePosition, out a)) { hdgSet = Math.Round(Mod(hdg + a, 360)) % 360; e.Use(); }
+            }
+        }
+
+        private static double Mod(double x, double m) { return ((x % m) + m) % m; }
+
+        /// <summary>Klik w pierścień tarczy (poza osią): kąt od góry zgodnie z ruchem wskazówek [−180, 180].</summary>
+        private static bool DialClick(Vector2 c, float r, Vector2 m, out float ang)
+        {
+            Vector2 d = m - c; ang = Mathf.Atan2(d.x, -d.y) * Mathf.Rad2Deg;
+            return d.magnitude > r * 0.35f && d.magnitude < r + 4;
+        }
+
+        /// <summary>Indeks wartości zadanej: pomarańczowy trójkąt na brzegu tarczy, wierzchołkiem do środka.</summary>
+        private static void Bug(Vector2 c, float ang, float r)
+        {
+            float a = ang * Mathf.Deg2Rad;
+            Vector2 d = new Vector2(Mathf.Sin(a), -Mathf.Cos(a)), n = new Vector2(-d.y, d.x);
+            Vector2 tip = c + d * (r - 9), b1 = c + d * (r + 1) + n * 6, b2 = c + d * (r + 1) - n * 6;
+            for (int i = 0; i <= 8; i++)
+            {
+                float t = i / 8f;
+                Draw.Line(tip, Vector2.Lerp(b1, b2, t), Orange, 2f);
+            }
+            Draw.Line(b1, b2, new Color(0.2f, 0.1f, 0f), 1f);
         }
 
         /// <summary>Sztuczny horyzont w kole o promieniu r: wiersze 1 px (niebo/ziemia), linia horyzontu i drabinka pochylenia.</summary>
