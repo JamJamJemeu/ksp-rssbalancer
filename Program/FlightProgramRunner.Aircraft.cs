@@ -203,7 +203,7 @@ namespace RSSBalancer
             UnfoldWings();
             FlightLogger.Event("Krąg: promień zakrętu " + (patR / 1000).ToString("F1", Inv) + " km (przechylenie " + PatBank.ToString("F0", Inv) + "°, TAS ~" + tasP.ToString("F0", Inv) +
                 " m/s), szerokość " + (W / 1000).ToString("F1", Inv) + " km, 4. zakręt kończy się " + ((Xb - patR) / 1000).ToString("F1", Inv) + " km przed progiem, ścieżka 19° od " + (patDInt / 1000).ToString("F1", Inv) + " km");
-            patWp = 0; patAirborne = false; patGearUp = false; patFinal = false; airUT = -1; rotTarget = double.NaN; lastPitch = double.NaN;
+            patWp = 0; patAirborne = false; patGearUp = false; patFinal = false; airUT = -1; rotTarget = double.NaN; lastPitch = double.NaN; groundPitch = double.NaN;
             if (patJoin)
             {
                 // w powietrzu: najbliższy bok kręgu (bez prostej startowej), podwozie już schowane
@@ -469,7 +469,7 @@ namespace RSSBalancer
         // główne prawie bez nacisku nie trzymały kierunku i Buran zjechał w prawo z pasa). Na rozbiegu sami trzymamy
         // pochylenie: nos poziomo (+0,5°), od prędkości oderwania – podniesienie nosa do 8°.
         private bool takeoffRoll, takeoffRotate;
-        private double airUT = -1, rotTarget = double.NaN, lastPitch = double.NaN, fbwPitchRate;
+        private double airUT = -1, rotTarget = double.NaN, lastPitch = double.NaN, fbwPitchRate, groundPitch = double.NaN;
 
         private void HookSteer()
         {
@@ -536,8 +536,15 @@ namespace RSSBalancer
                     // trzymanie nosa dopiero od połowy prędkości obrotu.
                     double easR = Math.Sqrt(2 * vessel.dynamicPressurekPa * 1000 / 1.225);
                     double vrR = VehicleProfile.Current.vrK * VehicleProfile.Current.StallEas(vessel.totalMass);
-                    if (easR < 0.5 * vrR) { s.pitch = 0f; s.roll = 0f; }
-                    else s.pitch = Mathf.Clamp((float)((0.5 - pitchDeg) * 0.25 - rate * 0.05), -0.15f, 0.5f);
+                    if (easR < 0.5 * vrR) { s.pitch = 0f; s.roll = 0f; if (vessel.Landed && easR < 15) groundPitch = pitchDeg; }   // postawa na kołach
+                    else
+                    {
+                        // trzymanie postawy z postoju, nie 0,5°: MiG-105 stoi z nosem +6°, a dociskanie do 0,5° (ster −0,15 przy
+                        // 55 m/s) przeciążyło przednie koła – „taczka”, zarzucenie na kursie i przechył przy samoczynnym oderwaniu
+                        // (lot 23.12 18:55). OK-GLI stoi ~0° – dla niego cel zostaje 0,5°.
+                        double tgt = Math.Max(0.5, double.IsNaN(groundPitch) ? 0.5 : groundPitch);
+                        s.pitch = Mathf.Clamp((float)((tgt - pitchDeg) * 0.25 - rate * 0.05), -0.15f, 0.5f);
+                    }
                 }
                 else
                 {
