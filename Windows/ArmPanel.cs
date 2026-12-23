@@ -40,6 +40,9 @@ namespace RSSBalancer
             public float r = 5f;                  // [m] ramię od osi przegubu do środka masy ładunku / końca ramienia
             public float bSign = 1f, bLast;       // ПРИЧАЛ: znak osi (sprawdzany pomiarem) i kąt przy ostatnim pomiarze
             public Quaternion bRel0; public bool bHasRel;
+            public ModuleRSSBTelescope tel;       // 1.63: teleskop (przegub przesuwny, wartości w metrach); servo == null
+            public float bc;                      // 1.63: ПРИЧАЛ – kąt (m) zadany przez pętlę dopasowania, całkowany (nie od pomiaru)
+            public float idleT, lastErr; public bool noAuto; // 1.63: auto-zamek – od kiedy przegub stoi; wyłączony ręcznym zdjęciem zamka
         }
         private class Stage { public List<KeyValuePair<string, float>> set = new List<KeyValuePair<string, float>>(); }
         private class Pose { public string ru, pl; public List<Stage> stages = new List<Stage>(); }
@@ -55,7 +58,8 @@ namespace RSSBalancer
         private ModuleDockingNode bObj, bTgt;
         private bool BerthActive { get { return berth != Berth.Off && berth != Berth.Done && berth != Berth.Failed; } }
         // 1.61: ruch do punktu wyjściowego w przestrzeni przegubów (plan IK na modelu z gry), potem pętla zamknięta
-        private float[] mvStart, mvDelta; private float mvS, mvV, mvT, mvLimit;
+        private float[] mvStart, mvDelta; private float mvS, mvV, mvT, mvLimit, mvSettle = -1f, mvCalm;
+        private Vector3 fPos, fPos2, fDir, fDir2, fCmd, fCmd2, fCD, fCD2;   // 1.63: port obiektu i punkt zadany po filtrze dwustopniowym (pętla dopasowania)
         private Vector3 cmdPos, cmdDir;
         private float berthT, berthBadT, berthLog, berthStill, berthBest, berthBestT;
         private const float BerthPre = 1.0f;        // [m] punkt wyjściowy nad portem statku
@@ -63,12 +67,15 @@ namespace RSSBalancer
         private const float BerthV2 = 0.04f;        // [m/s] podejście po osi portu
         private const float BerthW = 2.0f;          // [°/s] obrót obiektu
         private const float BerthLoose = 0.15f;     // [m] luźny przegub chwytaka bliżej niż tyle (magnes portu wyrówna)
+        private const float BerthTc = 3.0f;         // [s] 1.63: stała czasu odrabiania błędu położenia w pętli dopasowania
+        private const float BerthTf = 1.0f;         // [s] 1.63: stała czasu każdego z dwóch stopni filtru pomiaru
         // 1.61: stabilność – płynny ruch zależny od ładunku i sztywniejsza fizyka (wartości z RSSB_ARM w cfg, tu domyślne)
         private float tipSpeed = 0.60f;            // [m/s] najszybszy ruch końca ramienia bez ładunku
         private float tipAccel = 0.40f;            // [m/s²] rozbieg i hamowanie bez ładunku
         private float loadHalfMass = 10f;           // [t] przy takim ładunku prędkość i przyspieszenie spadają o połowę
         private int solverIter = 40, solverVelIter = 12; // iteracje PhysX dla brył ramienia i ładunku (domyślnie 6/1)
         private float payMass, loadT = -1f;
+        private bool autoLock;                      // 1.63: zamek przegubu, gdy stoi na kącie zadanym (cfg autoLock) – gasi kołysanie po zatrzymaniu
         private string lastGrapState = "";
         private Vessel stiffFor; private int stiffParts = -1;
         private bool powerOk = true; private float powerT = -1f; private double ecAmt, ecMax;
@@ -82,7 +89,15 @@ namespace RSSBalancer
 
         private Joint Keep(List<Joint> old, Joint nj)
         {
-            Joint o = old.Find(q => q.part == nj.part && q.servo == nj.servo);
+            Joint o = old.Find(q => q.part == nj.part && q.servo == nj.servo && q.tel == null);
+            if (o == null) return nj;
+            o.id = nj.id; o.ru = nj.ru; o.pl = nj.pl;
+            return o;
+        }
+
+        private Joint KeepTel(List<Joint> old, Joint nj)
+        {
+            Joint o = old.Find(q => q.tel == nj.tel);
             if (o == null) return nj;
             o.id = nj.id; o.ru = nj.ru; o.pl = nj.pl;
             return o;
@@ -154,10 +169,17 @@ namespace RSSBalancer
                 {
                     string pn = Norm(j.GetValue("part"));
                     Part p = v.parts.Find(q => PartName(q) == pn);
+                    if (p != null && (j.GetValue("type") ?? "").Trim().ToLowerInvariant() == "telescope")
+                    {
+                        ModuleRSSBTelescope tm = p.FindModuleImplementing<ModuleRSSBTelescope>();
+                        if (tm != null) joints.Add(KeepTel(old, new Joint { id = j.GetValue("id") ?? "TEL", ru = j.GetValue("ru") ?? "ТЕЛЕСКОП", pl = j.GetValue("pl") ?? "Teleskop", part = p, tel = tm }));
+                        continue;
+                    }
                     ModuleRoboticRotationServo s = p != null ? p.FindModuleImplementing<ModuleRoboticRotationServo>() : null;
                     if (s == null) continue;
                     joints.Add(Keep(old, new Joint { id = j.GetValue("id") ?? pn, ru = j.GetValue("ru") ?? p.partInfo.title, pl = j.GetValue("pl") ?? p.partInfo.title, part = p, servo = s }));
                 }
+                string al = (cfg.GetValue("autoLock") ?? "").Trim().ToLowerInvariant(); autoLock = al == "true" || al == "1";
                 CfgF(cfg, "tipSpeed", ref tipSpeed); CfgF(cfg, "tipAccel", ref tipAccel); CfgF(cfg, "loadHalfMass", ref loadHalfMass);
                 float fi = solverIter, fv = solverVelIter; CfgF(cfg, "solverIterations", ref fi); CfgF(cfg, "solverVelocityIterations", ref fv);
                 solverIter = Mathf.Clamp((int)fi, 1, 255); solverVelIter = Mathf.Clamp((int)fv, 1, 255);
@@ -243,8 +265,13 @@ namespace RSSBalancer
             j.servo.targetAngle = t;
         }
 
-        private static void Unlock(Joint j) { if (j.servo.servoIsLocked) j.servo.DisengageServoLock(); }
-        private static void Lock(Joint j) { if (!j.servo.servoIsLocked) j.servo.EngageServoLock(); }
+        private static void Unlock(Joint j) { if (j.tel != null) { j.tel.SetLocked(false); return; } if (j.servo.servoIsLocked) j.servo.DisengageServoLock(); }
+        private static void Lock(Joint j) { if (j.tel != null) { j.tel.SetLocked(true); return; } if (!j.servo.servoIsLocked) j.servo.EngageServoLock(); }
+        private static bool IsLocked(Joint j) { return j.tel != null ? j.tel.locked : j.servo != null && j.servo.servoIsLocked; }
+        /// <summary>Położenie przegubu: kąt [°] serwa albo wysuw [m] teleskopu (ujemny = krócej).</summary>
+        private static float Pos(Joint j) { if (j.tel != null) { float o = j.tel.Offset; return float.IsNaN(o) ? j.tel.Commanded : o; } return Cur(j.servo); }
+        /// <summary>Ręczne zdjęcie zamka (lampka / dźwignia): auto-zamek tego przegubu nie zamyka go znowu, dopóki nie ruszy.</summary>
+        private static void UserUnlock(Joint j) { j.noAuto = true; Unlock(j); }
 
         // ------------------------------------------------------------------ płynny ruch (1.61)
         /// <summary>Prędkość [m/s] i przyspieszenie [m/s²] końca ramienia/ładunku dla bieżącej masy ładunku.</summary>
@@ -256,6 +283,8 @@ namespace RSSBalancer
 
         private void Drive(Joint j, float goal)
         {
+            j.noAuto = false; j.idleT = 0;
+            if (j.tel != null) { j.tel.SetLocked(false); j.tel.SetTarget(goal); return; }
             if (j.servo == null) return;
             if (!j.drv)
             {
@@ -269,10 +298,27 @@ namespace RSSBalancer
         /// <summary>Płynne zatrzymanie: cel = miejsce, w którym przegub wyhamuje z obecnej prędkości.</summary>
         private void StopJoint(Joint j)
         {
+            if (j.tel != null) { j.tel.Stop(); return; }
             if (j.servo == null) return;
             if (!j.drv) { SetTarget(j, Cur(j.servo)); return; }
             float a = MaxAcc(j);
             j.goal = Clamp(j.servo, j.cmd + Mathf.Sign(j.vel) * j.vel * j.vel / (2f * a));
+        }
+
+        /// <summary>1.63: auto-zamek (cfg autoLock) – przegub, który stoi na kącie zadanym (±0,15°) od 0,5 s, zamyka się; zamek BG
+        /// usztywnia połączenie i gasi kołysanie ładunku po zatrzymaniu (test 22.12: obrót chwytaka ±7° przez ~20 s przy 4 t,
+        /// tłumienie napędu ζ ≈ 0,05). Ruch z pulpitu, położenia i ПРИЧАЛ zamek zdejmują. Gdy operator zdejmie zamek ręcznie,
+        /// przegub zostaje otwarty, dopóki znowu nie ruszy.</summary>
+        private void AutoLock(Joint j, float dt)
+        {
+            if (!autoLock || j.servo == null || j.drv || j.held || j.noAuto || j.servo.servoIsLocked || !powerOk) { j.idleT = 0; return; }
+            if (runPose != null && runPose.stages[runStage].set.Exists(kv => kv.Key == j.id)) { j.idleT = 0; return; }
+            // stoi od 0,5 s; zamek w chwili, gdy kąt jest przy zadanym (±0,15°) albo przez niego przechodzi (kołysanie)
+            float err = Mathf.DeltaAngle(j.servo.targetAngle, Cur(j.servo));
+            bool cross = j.idleT > 0 && (Mathf.Abs(err) < 0.15f || Mathf.Sign(err) != Mathf.Sign(j.lastErr));
+            j.lastErr = err;
+            j.idleT += dt;
+            if (j.idleT > 0.5f && cross && Mathf.Abs(err) < 1f) { j.servo.EngageServoLock(); j.idleT = 0; }
         }
 
         private float Rem(Joint j)
@@ -398,7 +444,7 @@ namespace RSSBalancer
         {
             bool grabbed = grapple != null && (grapple.state ?? "").StartsWith("Grappled");
             bool moving = BerthActive || runPose != null;
-            foreach (Joint j in joints) if (j.drv) moving = true;
+            foreach (Joint j in joints) if (j.drv || j.tel != null && j.tel.Moving) moving = true;
             if (!(grabbed || moving) || Time.time - telT < 0.2f) return;
             telT = Time.time;
             try
@@ -425,6 +471,12 @@ namespace RSSBalancer
                  .Append(grapple != null ? grapple.state : "-").Append(';').Append(grabbed && grapple.IsLoose() ? 1 : 0);
                 foreach (Joint j in joints)
                 {
+                    if (j.tel != null)
+                    {   // teleskop: wysuw [m], cel [m], prędkość [m/s], 1, zamek
+                        b.Append(';').Append(Pos(j).ToString("F3", Inv)).Append(';').Append(j.tel.target.ToString("F3", Inv)).Append(';').Append(j.tel.Velocity.ToString("F3", Inv))
+                         .Append(";1;").Append(j.tel.locked ? 1 : 0);
+                        continue;
+                    }
                     if (j.servo == null) { b.Append(";;;;;"); continue; }
                     b.Append(';').Append(Cur(j.servo).ToString("F2", Inv)).Append(';').Append(j.servo.targetAngle.ToString("F2", Inv)).Append(';').Append(j.vel.ToString("F2", Inv))
                      .Append(';').Append(j.servo.servoMotorIsEngaged ? 1 : 0).Append(';').Append(j.servo.servoIsLocked ? 1 : 0);
@@ -456,6 +508,7 @@ namespace RSSBalancer
                 Joint j = joints.Find(q => q.id == kv.Key);
                 if (j == null) continue;
                 Drive(j, kv.Value);
+                if (j.tel != null) { stageLimit = Mathf.Max(stageLimit, j.tel.travel / Mathf.Max(0.005f, j.tel.speed) + 60f); continue; }
                 // czas etapu z profilu (z ciężkim ładunkiem ramię jedzie wolno) + zapas
                 float vm = Mathf.Max(0.01f, MaxRate(j)), am = MaxAcc(j);
                 stageLimit = Mathf.Max(stageLimit, Mathf.Abs(Rem(j)) / vm + vm / am + 60f);
@@ -508,6 +561,13 @@ namespace RSSBalancer
             float dt = Time.deltaTime;
             foreach (Joint j in joints)
             {
+                if (j.tel != null)
+                {
+                    // teleskop: trzymany ◄ – skracanie do końca, ► – wysuw do długości zbudowanej; puszczony – hamuje (profil w module)
+                    if (j.hold != 0) { runPose = null; if (!j.held || j.tel.locked) Drive(j, j.hold < 0 ? -j.tel.travel : 0f); j.held = true; j.hold = 0; }
+                    else if (j.held) { j.held = false; StopJoint(j); }
+                    continue;
+                }
                 if (j.servo == null) continue;
                 if (j.hold != 0)
                 {
@@ -518,6 +578,7 @@ namespace RSSBalancer
                 }
                 else if (j.held) { j.held = false; StopJoint(j); }
                 if (j.drv) Profile(j, dt);
+                AutoLock(j, dt);
             }
 
             if (runPose != null)
@@ -526,7 +587,9 @@ namespace RSSBalancer
                 foreach (var kv in runPose.stages[runStage].set)
                 {
                     Joint j = joints.Find(q => q.id == kv.Key);
-                    if (j != null && Math.Abs(Mathf.DeltaAngle(Cur(j.servo), Clamp(j.servo, kv.Value))) > 0.5f) done = false;
+                    if (j == null) continue;
+                    if (j.tel != null) { if (j.tel.Moving || Mathf.Abs(j.tel.Commanded - Mathf.Clamp(kv.Value, -j.tel.travel, 0f)) > 0.005f) done = false; }
+                    else if (j.servo != null && Math.Abs(Mathf.DeltaAngle(Cur(j.servo), Clamp(j.servo, kv.Value))) > 0.5f) done = false;
                 }
                 if (done) NextStage();
                 else if (Time.time - stageT > stageLimit)
@@ -570,7 +633,11 @@ namespace RSSBalancer
 
         private const float GroupsY = 144f;
         private float GroupH { get { return Math.Max(308f, 40f + joints.Count * 36f + 110f); } }
-        private bool UseArt { get { return joints.Count <= 5 && poses.Count <= 2 && PanelArt.Ok; } }   // 5 rzędów przegubów mieści się nad linią pokrętła (y 196…366 < 376)
+        // 5 rzędów przegubów obrotowych mieści się nad linią pokrętła (y 196…366 < 376); teleskop (1 szt.) ma własne pole obok pokrętła prędkości
+        private bool UseArt { get { int r = 0, t = 0; foreach (Joint j in joints) { if (j.tel != null) t++; else r++; } return r <= 5 && t <= 1 && poses.Count <= 2 && PanelArt.Ok; } }
+        // licznik: kąt [°] albo dla teleskopu wysuw w cm (ujemny = krócej); obok wartość zadana
+        private static string RowValue(Joint j) { return Mathf.Clamp(Mathf.Round(j.tel != null ? Pos(j) * 100f : Cur(j.servo)), -999f, 999f).ToString("+000;-000", Inv); }
+        private static string RowTarget(Joint j) { return j.tel != null ? (j.tel.target * 100f).ToString("+0;-0", Inv) : j.servo.targetAngle.ToString("+0;-0", Inv); }
         private float WinH { get { return UseArt ? 574f : GroupsY + GroupH + 10f + 64f + 10f; } }
 
         private void OnGUI()
@@ -639,7 +706,7 @@ namespace RSSBalancer
             if (nl != loose) { if (nl) grapple.SetLoose(); else grapple.LockPivot(); }
             // ---- ЗАМКИ
             bool nz = PanelArt.Lever(new Vector2(603, 90), allLocked);
-            if (nz != allLocked) { runPose = null; foreach (Joint j in joints) if (nz) Lock(j); else Unlock(j); }
+            if (nz != allLocked) { runPose = null; foreach (Joint j in joints) if (nz) Lock(j); else UserUnlock(j); }
             PanelArt.Lamp(new Vector2(657, 80), 16, "amber", allLocked);
 
             // ---- КАМЕРА СХВАТА
@@ -659,22 +726,22 @@ namespace RSSBalancer
             tvOn = PanelArt.Lever(new Vector2(250, 428), tvOn);
 
             // ---- ЗВЕНЬЯ
-            float gx = 350;
+            float gx = 350; int row = 0;
             for (int i = 0; i < joints.Count; i++)
             {
                 Joint j = joints[i];
+                if (j.tel != null) { TelArt(j); continue; }
                 if (j.servo == null) continue;
-                float y = 196 + i * 36;
+                float y = 196 + row++ * 36;
                 PanelArt.Text(gx + 14, y + 13, (Ru ? j.ru : j.pl).ToUpperInvariant(), 10, PanelArt.Ink, 0, 1.2f);
-                string ang = Mathf.Clamp(Mathf.Round(Cur(j.servo)), -999f, 999f).ToString("+000;-000", Inv);
-                PanelArt.Counter(gx + 106, y, ang, false);
-                PanelArt.Text(gx + 210, y + 13, j.servo.targetAngle.ToString("+0;-0", Inv), 11, PanelArt.Amber, 2);
+                PanelArt.Counter(gx + 106, y, RowValue(j), false);
+                PanelArt.Text(gx + 210, y + 13, RowTarget(j), 11, PanelArt.Amber, 2);
                 if (Ap28Skin.Rock(new Rect(gx + 216, y + 4, 22, 18), "◄", true)) j.hold = -1;
                 if (Ap28Skin.Rock(new Rect(gx + 240, y + 4, 22, 18), "■", false)) { runPose = null; StopJoint(j); }
                 if (Ap28Skin.Rock(new Rect(gx + 264, y + 4, 22, 18), "►", true)) j.hold = 1;
-                bool locked = j.servo.servoIsLocked;
+                bool locked = IsLocked(j);
                 if (PanelArt.Lamp(new Vector2(gx + 308, y + 13), 16, "amber", locked, true))
-                { if (locked) Unlock(j); else { runPose = null; Lock(j); } }
+                { if (locked) UserUnlock(j); else { runPose = null; Lock(j); } }
             }
             int ns = PanelArt.Knob(new Vector2(520, 432), 16, 3, speed);
             if (ns != speed) { speed = ns; Save(); }
@@ -686,6 +753,20 @@ namespace RSSBalancer
             PanelArt.Status(new Rect(32, 510, 548, 44), l1.ToUpperInvariant(), l2.ToUpperInvariant());
             BerthButton(new Rect(588, 516, 80, 32));
             GUI.DragWindow(new Rect(0, 0, W, 12));
+        }
+
+        /// <summary>Teleskop na pulpicie (grafika): pole na prawo od pokrętła prędkości – nazwa, wysuw [cm], zadany, ◄ ■ ►, zamek.</summary>
+        private void TelArt(Joint j)
+        {
+            PanelArt.Text(640, 390, (Ru ? j.ru : j.pl).ToUpperInvariant(), 10, PanelArt.Ink, 1, 1.2f);
+            PanelArt.Counter(598, 400, RowValue(j), false);
+            PanelArt.Text(688, 413, RowTarget(j), 11, PanelArt.Amber, 2);
+            if (Ap28Skin.Rock(new Rect(592, 440, 22, 18), "◄", true)) j.hold = -1;
+            if (Ap28Skin.Rock(new Rect(616, 440, 22, 18), "■", false)) { runPose = null; StopJoint(j); }
+            if (Ap28Skin.Rock(new Rect(640, 440, 22, 18), "►", true)) j.hold = 1;
+            bool locked = IsLocked(j);
+            if (PanelArt.Lamp(new Vector2(676, 449), 16, "amber", locked, true))
+            { if (locked) UserUnlock(j); else { runPose = null; Lock(j); } }
         }
 
         private void DrawWindowFallback(int id)
@@ -746,7 +827,7 @@ namespace RSSBalancer
             float zw = 680 - (x0 - 10) - 6;
             An28Skin.Label(new Rect(x0, top, zw, 14), L("ЗАМКИ", "ZAMKI"), 11);
             bool nz = An28Skin.Toggle(new Vector2(x0 + zw * 0.35f, 78), allLocked, L("ВКЛ", "WŁ"), L("ОТКЛ", "WYŁ"));
-            if (nz != allLocked) { runPose = null; foreach (Joint j in joints) if (nz) Lock(j); else Unlock(j); }
+            if (nz != allLocked) { runPose = null; foreach (Joint j in joints) if (nz) Lock(j); else UserUnlock(j); }
             An28Skin.Lamp(new Vector2(x0 + zw * 0.78f, 62), 9, An28Skin.LampAmber, allLocked, null);
 
             // ---- płyta 2: kamera chwytaka
@@ -776,18 +857,17 @@ namespace RSSBalancer
             for (int i = 0; i < joints.Count; i++)
             {
                 Joint j = joints[i];
-                if (j.servo == null) continue;
+                if (j.servo == null && j.tel == null) continue;
                 float y = GroupsY + 36 + i * 36;
                 GUI.Label(new Rect(gx + 14, y + 4, 92, 20), Ru ? j.ru : j.pl, sn);
-                string ang = Mathf.Clamp(Mathf.Round(Cur(j.servo)), -999f, 999f).ToString("+000;-000", Inv);
-                Ap28Skin.Counter(gx + 106, y, ang, 12f, 20f);
-                GUI.Label(new Rect(gx + 168, y + 4, 42, 20), j.servo.targetAngle.ToString("+0;-0", Inv), stg);
+                Ap28Skin.Counter(gx + 106, y, RowValue(j), 12f, 20f);
+                GUI.Label(new Rect(gx + 168, y + 4, 42, 20), RowTarget(j), stg);
                 if (Ap28Skin.Rock(new Rect(gx + 216, y + 5, 22, 18), "◄", true)) j.hold = -1;
                 if (Ap28Skin.Rock(new Rect(gx + 240, y + 5, 22, 18), "■", false)) { runPose = null; StopJoint(j); }
                 if (Ap28Skin.Rock(new Rect(gx + 264, y + 5, 22, 18), "►", true)) j.hold = 1;
-                bool locked = j.servo.servoIsLocked;
+                bool locked = IsLocked(j);
                 if (An28Skin.Lamp(new Vector2(gx + 308, y + 14), 8, An28Skin.LampAmber, locked, null, true))
-                { if (locked) Unlock(j); else { runPose = null; Lock(j); } }
+                { if (locked) UserUnlock(j); else { runPose = null; Lock(j); } }
             }
             float sy = GroupsY + gh - 58;
             An28Skin.HDivider(gx + 14, gx + gw - 14, sy - 56);
@@ -895,6 +975,7 @@ namespace RSSBalancer
             bObj = bo; bTgt = bt;
             foreach (Joint j in joints)
             {
+                if (j.tel != null) { j.tel.SetLocked(false); j.held = false; continue; }
                 if (j.servo == null) continue;
                 Unlock(j);
                 j.drv = false; j.vel = 0;
@@ -921,6 +1002,9 @@ namespace RSSBalancer
         //    starcie/celu (nie nurkuje do ładowni); 2) zsynchronizowany ruch przegubów do tego położenia; 3) dopiero potem pętla
         //    zamknięta: dopasowanie i podejście po osi.
         private Vector3d[] mPiv, mAx; private Vector3d mE0, mF0; private double[] mAng0; private int mN;
+        // 1.63: przeguby przesuwne (teleskop) w modelu: mAx = kierunek wysuwu, q w metrach, zakres mLo…mHi (wartość bezwzględna)
+        private bool[] mPri; private double[] mLo, mHi; private Joint[] mJs;
+        private const double TelDeg = 20.0;          // w ocenie planu 1 m teleskopu „kosztuje” jak 20° obrotu
 
         private static Vector3d Rot(Vector3d v, Vector3d a, double ang)   // Rodrigues, a jednostkowy
         {
@@ -935,6 +1019,7 @@ namespace RSSBalancer
             for (int i = 0; i < mN; i++)
             {
                 Vector3d a = ax[i], p = piv[i]; double t = q[i];
+                if (mPri[i]) { for (int j = i + 1; j < mN; j++) piv[j] += a * t; e += a * t; continue; }   // wysuw: przesunięcie dalszej części
                 for (int j = i + 1; j < mN; j++) { piv[j] = p + Rot(piv[j] - p, a, t); ax[j] = Rot(ax[j], a, t); }
                 e = p + Rot(e - p, a, t); f = Rot(f, a, t);
             }
@@ -953,6 +1038,7 @@ namespace RSSBalancer
                 for (int i = 0; i < n; i++)
                 {
                     Vector3d c = Vector3d.Cross(ax[i], e - piv[i]), r = (ax[i] - f * Vector3d.Dot(ax[i], f)) * 3.0;   // obrót wokół osi portu nie zmienia osi
+                    if (mPri[i]) { c = ax[i]; r = Vector3d.zero; }
                     J[0, i] = c.x; J[1, i] = c.y; J[2, i] = c.z; J[3, i] = r.x; J[4, i] = r.y; J[5, i] = r.z;
                 }
                 E[0] = ep.x; E[1] = ep.y; E[2] = ep.z; E[3] = er.x * 3; E[4] = er.y * 3; E[5] = er.z * 3;
@@ -965,6 +1051,7 @@ namespace RSSBalancer
                 if (dq == null) break;
                 for (int i = 0; i < n; i++)
                 {
+                    if (mPri[i]) { double v = mAng0[i] + q[i] + Math.Max(-0.05, Math.Min(0.05, dq[i])); q[i] = Math.Max(mLo[i], Math.Min(mHi[i], v)) - mAng0[i]; continue; }
                     double a = mAng0[i] + (q[i] + Math.Max(-0.05, Math.Min(0.05, dq[i]))) * Mathf.Rad2Deg;
                     a = Math.Max(-177.0, Math.Min(177.0, a));
                     q[i] = (a - mAng0[i]) * Mathf.Deg2Rad;
@@ -977,11 +1064,18 @@ namespace RSSBalancer
 
         private bool PlanBerth()
         {
-            mN = 0; foreach (Joint j in joints) if (j.servo != null) mN++;
-            mPiv = new Vector3d[mN]; mAx = new Vector3d[mN]; mAng0 = new double[mN];
-            var js = new Joint[mN]; int k = 0;
+            mN = 0; foreach (Joint j in joints) if (j.servo != null || j.tel != null && j.tel.Ready) mN++;
+            mPiv = new Vector3d[mN]; mAx = new Vector3d[mN]; mAng0 = new double[mN]; mPri = new bool[mN]; mLo = new double[mN]; mHi = new double[mN];
+            var js = new Joint[mN]; mJs = js; int k = 0;
             foreach (Joint j in joints)
             {
+                if (j.tel != null)
+                {
+                    if (!j.tel.Ready) continue;
+                    mPri[k] = true; mPiv[k] = j.part.transform.position; mAx[k] = ((Vector3d)j.tel.AxisWorld).normalized;
+                    mAng0[k] = j.tel.Commanded; mLo[k] = -j.tel.travel; mHi[k] = 0; js[k++] = j;
+                    continue;
+                }
                 if (j.servo == null) continue;
                 GameObject mo = j.servo.MovingObject();
                 mPiv[k] = mo != null ? mo.transform.position : j.part.transform.position;
@@ -999,6 +1093,7 @@ namespace RSSBalancer
                 var seed = new double[mN];
                 for (int i = 0; i < mN; i++)
                 {
+                    if (mPri[i]) { seed[i] = sd == 0 ? 0 : mLo[i] + rnd.NextDouble() * (mHi[i] - mLo[i]) - mAng0[i]; continue; }
                     if (sd == 0) seed[i] = 0;
                     else if (sd <= 20) { double u1 = 1.0 - rnd.NextDouble(), u2 = rnd.NextDouble(); seed[i] = 35.0 * Math.Sqrt(-2 * Math.Log(u1)) * Math.Cos(2 * Math.PI * u2) * Mathf.Deg2Rad; }
                     else seed[i] = ((rnd.NextDouble() * 340 - 170) - mAng0[i]) * Mathf.Deg2Rad;
@@ -1015,7 +1110,7 @@ namespace RSSBalancer
                 }
                 if (dive) continue;
                 found++;
-                double travel = 0; for (int i = 0; i < mN; i++) travel = Math.Max(travel, Math.Abs(q[i]) * Mathf.Rad2Deg);
+                double travel = 0; for (int i = 0; i < mN; i++) travel = Math.Max(travel, Math.Abs(q[i]) * (mPri[i] ? TelDeg : Mathf.Rad2Deg));
                 double score = travel + (ra > 0.5 ? 1000 + ra * 100 : 0);
                 if (score < bestScore) { bestScore = score; best = q; bestA = ra; bestP = rp; }
             }
@@ -1030,10 +1125,11 @@ namespace RSSBalancer
             var sb2 = new System.Text.StringBuilder();
             for (int i = 0; i < mN; i++)
             {
-                mvStart[i] = (float)mAng0[i]; mvDelta[i] = (float)(best[i] * Mathf.Rad2Deg); maxD = Mathf.Max(maxD, Mathf.Abs(mvDelta[i]));
-                sb2.Append(js[i].id).Append(' ').Append(mAng0[i].ToString("F1", Inv)).Append("→").Append((mAng0[i] + mvDelta[i]).ToString("F1", Inv)).Append("  ");
+                mvStart[i] = (float)mAng0[i]; mvDelta[i] = (float)(best[i] * (mPri[i] ? 1.0 : Mathf.Rad2Deg));
+                maxD = Mathf.Max(maxD, Mathf.Abs(mvDelta[i]) * (mPri[i] ? (float)TelDeg : 1f));
+                sb2.Append(js[i].id).Append(' ').Append(mAng0[i].ToString(mPri[i] ? "F2" : "F1", Inv)).Append("→").Append((mAng0[i] + mvDelta[i]).ToString(mPri[i] ? "F2" : "F1", Inv)).Append(mPri[i] ? " m  " : "  ");
             }
-            mvS = 0; mvV = 0; mvT = Time.time; mvLimit = 60f + maxD / 0.3f;
+            mvS = 0; mvV = 0; mvT = Time.time; mvLimit = 60f + maxD / 0.3f; mvSettle = -1f;
             Debug.Log("[RSSBalancer] ПРИЧАЛ: plan z " + found + " rozwiązań, ruch maks. " + maxD.ToString("F0", Inv) + "°, oś " + bestA.ToString("F2", Inv) + "°, " + (bestP * 100).ToString("F1", Inv) + " cm: " + sb2);
             return true;
         }
@@ -1042,36 +1138,49 @@ namespace RSSBalancer
         private void BerthMove()
         {
             float dt = Time.deltaTime, sRate = float.MaxValue, sAcc = float.MaxValue;
-            int i = 0;
-            foreach (Joint j in joints)
+            for (int i = 0; i < mN; i++)
             {
-                if (j.servo == null) continue;
+                Joint j = mJs[i];
                 float d = Mathf.Abs(mvDelta[i]);
-                if (d > 0.01f) { sRate = Mathf.Min(sRate, MaxRate(j) / d); sAcc = Mathf.Min(sAcc, MaxAcc(j) / d); }
-                i++;
+                if (d < (mPri[i] ? 0.001f : 0.01f)) continue;
+                if (mPri[i]) { sRate = Mathf.Min(sRate, j.tel.speed / d); sAcc = Mathf.Min(sAcc, j.tel.accel / d); }
+                else { sRate = Mathf.Min(sRate, MaxRate(j) / d); sAcc = Mathf.Min(sAcc, MaxAcc(j) / d); }
             }
             if (sRate == float.MaxValue) { sRate = 1; sAcc = 1; }
             float rem = 1f - mvS, vdes = Mathf.Min(sRate, Mathf.Sqrt(2f * sAcc * rem));
             mvV = Mathf.MoveTowards(mvV, vdes, sAcc * dt);
             mvS = Mathf.Min(1f, mvS + mvV * dt);
             bool arrived = mvS >= 1f;
-            i = 0;
-            foreach (Joint j in joints)
+            for (int i = 0; i < mN; i++)
             {
-                if (j.servo == null) continue;
+                Joint j = mJs[i];
                 float tgt = mvStart[i] + mvDelta[i] * mvS;
+                if (mPri[i])
+                {
+                    j.tel.SetTarget(tgt);
+                    if (j.tel.Moving || Mathf.Abs(j.tel.Commanded - (mvStart[i] + mvDelta[i])) > 0.005f) arrived = false;
+                    continue;
+                }
                 float tv = Mathf.Clamp(Mathf.Abs(mvDelta[i]) * mvV * 1.5f + 0.5f, 1f, 30f);
                 if (Mathf.Abs(j.servo.traverseVelocity - tv) > 0.05f) j.servo.traverseVelocity = tv;
                 SetTarget(j, tgt);
                 if (Mathf.Abs(Mathf.DeltaAngle(Cur(j.servo), mvStart[i] + mvDelta[i])) > 0.5f) arrived = false;
-                i++;
             }
             if (arrived)
             {
+                // 1.63: uspokojenie przed pętlą zamkniętą – koniec ramienia ma stać (< 1°/s, < 2 cm/s) przez 1,5 s, najwyżej 30 s.
+                // Test 22.12: dopasowanie ruszyło, gdy obrót chwytaka jeszcze bujał się ±2,5° z ładunkiem 4 t, i pętla to rozhuśtała.
+                if (mvSettle < 0) { mvSettle = Time.time; mvCalm = 0; seqMsg = L("ПРИЧАЛ: УСПОКОЕНИЕ", "DOKUJ: USPOKAJANIE"); }
+                float w, v; EndMotion(out w, out v);
+                mvCalm = w < 1f && v < 0.02f ? mvCalm + dt : 0;
+                if (mvCalm < 1.5f && Time.time - mvSettle < 30f) return;
                 foreach (Joint j in joints) if (j.servo != null) j.servo.traverseVelocity = Mathf.Clamp(MaxRate(j) * 1.5f + 0.5f, 1f, 3f);
+                for (int i = 0; i < mN; i++) mJs[i].bc = mPri[i] ? mJs[i].tel.Commanded : Cur(mJs[i].servo);
                 cmdPos = bObj.nodeTransform.position; cmdDir = bObj.nodeTransform.forward;
+                fPos = fPos2 = fCmd = fCmd2 = cmdPos; fDir = fDir2 = fCD = fCD2 = cmdDir;
                 berth = Berth.Align; berthT = Time.time; berthBest = float.MaxValue; berthBestT = Time.time; berthStill = 0;
-                Debug.Log("[RSSBalancer] ПРИЧАЛ: położenie z planu osiągnięte po " + (Time.time - mvT).ToString("F0", Inv) + " s – dopasowanie i podejście");
+                seqMsg = L("ПРИЧАЛ: ВЫРАВНИВАНИЕ", "DOKUJ: DOPASOWANIE");
+                Debug.Log("[RSSBalancer] ПРИЧАЛ: położenie z planu osiągnięte po " + (mvSettle - mvT).ToString("F0", Inv) + " s, uspokojenie " + (Time.time - mvSettle).ToString("F1", Inv) + " s (koniec " + w.ToString("F2", Inv) + "°/s, " + v.ToString("F3", Inv) + " m/s) – dopasowanie i podejście");
             }
             else if (Time.time - mvT > mvLimit) BerthFail("РУКА НЕ ДОШЛА ДО ПОЛОЖЕНИЯ", "RAMIĘ NIE DOSZŁO DO POŁOŻENIA");
             else if (Time.time - berthLog > 5f)
@@ -1079,6 +1188,18 @@ namespace RSSBalancer
                 berthLog = Time.time;
                 Debug.Log("[RSSBalancer] ПРИЧАЛ Move: " + (mvS * 100).ToString("F0", Inv) + "%, port " + Vector3.Distance(bObj.nodeTransform.position, bTgt.nodeTransform.position).ToString("F2", Inv) + " m od celu");
             }
+        }
+
+        /// <summary>Ruch końca ramienia względem statku: prędkość kątowa [°/s] i liniowa [m/s] części chwytaka.</summary>
+        private void EndMotion(out float w, out float v)
+        {
+            w = v = 0;
+            Vessel vs = FlightGlobals.ActiveVessel;
+            Rigidbody root = vs != null && vs.rootPart != null ? vs.rootPart.rb : null;
+            Part end = grapple != null ? grapple.part : null;
+            if (end == null || end.rb == null || root == null) return;
+            w = (end.rb.angularVelocity - root.angularVelocity).magnitude * Mathf.Rad2Deg;
+            v = (end.rb.GetPointVelocity(end.transform.position) - root.GetPointVelocity(end.transform.position)).magnitude;
         }
 
         /// <summary>Przełącznik języka pulpitu: pokazuje język, na który przełączy.</summary>
@@ -1101,7 +1222,7 @@ namespace RSSBalancer
         private void BerthFail(string ru, string pl)
         {
             berth = Berth.Failed; seqMsg = L("ПРИЧАЛ: ", "DOKUJ: ") + L(ru, pl);
-            foreach (Joint j in joints) if (j.servo != null) SetTarget(j, Cur(j.servo));
+            foreach (Joint j in joints) { if (j.servo != null) SetTarget(j, Cur(j.servo)); else if (j.tel != null) j.tel.Stop(); }
             Debug.Log("[RSSBalancer] ПРИЧАЛ przerwany: " + pl);
         }
 
@@ -1159,24 +1280,36 @@ namespace RSSBalancer
             float lead = (cmdPos - e).magnitude, leadA = Vector3.Angle(f, cmdDir);
             float kl = Mathf.Min(Mathf.Clamp01(1f - (lead - 0.03f) / 0.05f), Mathf.Clamp01(1f - (leadA - 4f) / 2f));
             Vector3 dp = goal - cmdPos; float sv = v * dt * kl;
+            Vector3 pPrev = cmdPos, dPrev = cmdDir;
             cmdPos += dp.magnitude > sv ? dp.normalized * sv : dp;
             cmdDir = Vector3.RotateTowards(cmdDir, -n, BerthW * Mathf.Deg2Rad * dt * kl, 0f).normalized;
 
-            // DLS: błąd położenia [m] i osi [rad·3], przeguby 4
-            Vector3 ep = cmdPos - e, er = Vector3.Cross(f, cmdDir) * 3f;
-            int m = 0; foreach (Joint j in joints) if (j.servo != null) m++;
-            var J = new double[6, m]; var js = new Joint[m]; int k = 0;
-            foreach (Joint j in joints)
+            // 1.63: pętla bez rozhuśtywania. Było: kąt zadany = zmierzony kąt + pełna poprawka co klatkę – przy kołyszącym się
+            // ładunku pomiar bujał kąty zadane i pętla wzmacniała kołysanie (test 22.12: ROLL ±13°, koniec 37°/s, port 1 m w bok).
+            // Teraz: kąty zadane całkowane z własnej wartości (bc), ruch punktu zadanego przeliczany wprost (sprzężenie w przód),
+            // a błąd położenia z pomiaru odrabiany powoli (stała czasu BerthTc) po filtrze dwustopniowym BerthTf – tym samym filtrem
+            // przechodzi punkt zadany, więc filtr nie udaje zaległości w ruchu. Symulacja (przegub ze sprężyną serwa, ładunek jako
+            // drganie 1…4 rad/s, ζ 0,05, 0–80 % kołysania widoczne w kącie przegubu): stara pętla rozhuśtywała do 3 m, ta gasi do < 1 mm.
+            float kf = Mathf.Clamp01(dt / BerthTf);
+            fPos = Vector3.Lerp(fPos, e, kf); fPos2 = Vector3.Lerp(fPos2, fPos, kf);
+            fDir = Vector3.Slerp(fDir, f, kf).normalized; fDir2 = Vector3.Slerp(fDir2, fDir, kf).normalized;
+            fCmd = Vector3.Lerp(fCmd, cmdPos, kf); fCmd2 = Vector3.Lerp(fCmd2, fCmd, kf);
+            fCD = Vector3.Slerp(fCD, cmdDir, kf).normalized; fCD2 = Vector3.Slerp(fCD2, fCD, kf).normalized;
+            float g = Mathf.Clamp01(dt / BerthTc);
+            Vector3 ep = (cmdPos - pPrev) + (fCmd2 - fPos2) * g;
+            Vector3 er = (Vector3.Cross(dPrev, cmdDir) + Vector3.Cross(fDir2, fCD2) * g) * 3f;
+            int m = mN; var J = new double[6, m];
+            for (int k = 0; k < m; k++)
             {
-                if (j.servo == null) continue;
+                Joint j = mJs[k];
+                if (mPri[k]) { Vector3 a = j.tel.AxisWorld; J[0, k] = a.x; J[1, k] = a.y; J[2, k] = a.z; continue; }
                 GameObject mo = j.servo.MovingObject();
                 Vector3 piv = mo != null ? mo.transform.position : j.part.transform.position, ax = JointAxis(j);
                 Vector3 c = Vector3.Cross(ax, e - piv);
                 J[0, k] = c.x; J[1, k] = c.y; J[2, k] = c.z; J[3, k] = ax.x * 3; J[4, k] = ax.y * 3; J[5, k] = ax.z * 3;
-                js[k++] = j;
             }
             double[] E = { ep.x, ep.y, ep.z, er.x, er.y, er.z };
-            double lam = 0.3; var A = new double[m, m]; var b = new double[m];
+            double lam = 0.1; var A = new double[m, m]; var b = new double[m];
             for (int i = 0; i < m; i++)
             {
                 for (int q = 0; q < m; q++) { double sum = 0; for (int r = 0; r < 6; r++) sum += J[r, i] * J[r, q]; A[i, q] = sum + (i == q ? lam * lam : 0); }
@@ -1186,10 +1319,20 @@ namespace RSSBalancer
             if (dq == null) { BerthFail("ОШИБКА РАСЧЁТА", "BŁĄD OBLICZEŃ"); return; }
             for (int i = 0; i < m; i++)
             {
-                Joint j = js[i];
-                float step = Mathf.Clamp((float)(dq[i] * Mathf.Rad2Deg), -2f, 2f);
-                float tgt = Clamp(j.servo, Cur(j.servo) + step);        // znak przegubu jest już w kolumnie jakobianu
-                SetTarget(j, tgt);
+                Joint j = mJs[i];
+                if (mPri[i])
+                {
+                    float st = Mathf.Clamp((float)dq[i], -j.tel.speed * dt, j.tel.speed * dt);
+                    j.bc = Mathf.Clamp(j.bc + st, -j.tel.travel, 0f);
+                    j.bc = Mathf.Clamp(j.bc, j.tel.Commanded - 0.05f, j.tel.Commanded + 0.05f);   // bez nawijania: ≤ 5 cm przed modułem
+                    j.tel.SetTarget(j.bc);
+                    continue;
+                }
+                float step = Mathf.Clamp((float)(dq[i] * Mathf.Rad2Deg), -0.5f, 0.5f);
+                float c0 = Cur(j.servo);
+                j.bc = Clamp(j.servo, j.bc + step);                    // znak przegubu jest już w kolumnie jakobianu
+                j.bc = Mathf.Clamp(j.bc, c0 - 3f, c0 + 3f);             // bez nawijania: kąt zadany ≤ 3° od rzeczywistego
+                SetTarget(j, j.bc);
             }
 
             float posErr = (cmdPos - e).magnitude, angErr = Vector3.Angle(f, -n), cmdAng = Vector3.Angle(f, cmdDir);
@@ -1238,7 +1381,7 @@ namespace RSSBalancer
             return x;
         }
 
-        private bool AllLocked() { foreach (Joint j in joints) if (j.servo != null && !j.servo.servoIsLocked) return false; return joints.Count > 0; }
+        private bool AllLocked() { foreach (Joint j in joints) if ((j.servo != null || j.tel != null) && !IsLocked(j)) return false; return joints.Count > 0; }
 
         private ModuleAnimateGeneric ArmAnim()
         {
