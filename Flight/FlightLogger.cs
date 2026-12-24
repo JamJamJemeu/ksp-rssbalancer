@@ -64,7 +64,10 @@ namespace RSSBalancer
         /// <summary>Włącza dziennik dla statku już w locie (np. program lotu uruchomiony na orbicie po wczytaniu zapisu).</summary>
         public static void StartFor(Vessel v)
         {
-            if (instance != null && instance.writer == null && v != null && BalancerSettings.FlightLog) instance.Open(v);
+            if (instance == null || v == null || !BalancerSettings.FlightLog) return;
+            // 1.69: dziennik innego statku (np. nosiciela po odczepieniu MiG-a) – zamknięty, nowy dla statku z programem
+            if (instance.writer != null && instance.vessel != v) instance.Close("przełączenie na " + v.vesselName);
+            if (instance.writer == null) instance.Open(v);
         }
 
         private void Start()

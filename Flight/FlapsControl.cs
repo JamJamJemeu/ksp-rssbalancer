@@ -429,27 +429,91 @@ namespace RSSBalancer
         /// <summary>1.68.1: mj.airplane.&lt;pole&gt; z profilu (np. PitKp, RolKi) – wpisane do autopilota samolotowego MechJeba, gdy
         /// trzyma on cokolwiek (kurs, wysokość, prędkość pionową, przechylenie); po wyłączeniu wszystkiego – stare wartości wracają
         /// (MechJeb zapisuje je w ustawieniach statku). Tu-95 24.12 10:18: domyślne nastawy dawały bujanie ±10 m/s i ±30° przechylenia.</summary>
+        // 1.69: bujanie (PIO) i silniki o dużym ciągu – nastawy MechJeba zmniejszane automatycznie, także bez profilu z pliku
+        private double pioPitchK = 1, pioRollK = 1;
+        private readonly Queue<float> pitchFlips = new Queue<float>(), rollFlips = new Queue<float>();
+        private int pitchSign, rollSign; private float pitchAdjT = -100f, rollAdjT = -100f;
+        private static readonly string[] Managed = { "PitKp", "PitKi", "RolKp", "RolKi", "AccKp", "AccKi" };
+
+        private static double ThrustToWeight(Vessel v)
+        {
+            double thr = 0;
+            foreach (Part p in v.parts)
+                foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
+                    if (e.EngineIgnited && e.propellants.Exists(x => x.name == "IntakeAir" || x.name == "IntakeAtm")) thr += e.maxThrust;
+            return thr / Math.Max(0.1, v.totalMass * 9.81);
+        }
+
+        /// <summary>Wykrywa bujanie: prędkość kątowa zmienia znak co chwilę (≥5 razy w 16 s przy ponad 3°/s pochylenia albo 6°/s
+        /// przechylenia) – wtedy nastawy P i I tej osi ×0,6 (najmniej 0,3 wyjściowych). GSR Spirali 24.12 13:35: okres ~6,5 s,
+        /// rosnące wahania ±25 m/s i przyziemienie z 23 m/s.</summary>
+        private void PioWatch(Vessel v, object ap)
+        {
+            if (ap == null || v.Landed || !(FlightProgramRunner.GetB(ap, "AltitudeHoldEnabled") || FlightProgramRunner.GetB(ap, "VertSpeedHoldEnabled") ||
+                                            FlightProgramRunner.GetB(ap, "HeadingHoldEnabled") || FlightProgramRunner.GetB(ap, "RollHoldEnabled")))
+            { pitchFlips.Clear(); rollFlips.Clear(); return; }
+            float now = Time.time;
+            double q = Vector3.Dot(v.angularVelocity, v.ReferenceTransform.right) * 180 / Math.PI;
+            double pr = Vector3.Dot(v.angularVelocity, v.ReferenceTransform.up) * 180 / Math.PI;
+            Flip(q, 3, ref pitchSign, pitchFlips, now);
+            Flip(pr, 6, ref rollSign, rollFlips, now);
+            if (pitchFlips.Count >= 5 && now - pitchAdjT > 16f && pioPitchK > 0.31)
+            {
+                pioPitchK = Math.Max(0.3, pioPitchK * 0.6); pitchAdjT = now; pitchFlips.Clear(); mjNext = 0;
+                Say("BUJANIE W POCHYLENIU – MechJeb PitKp/PitKi ×" + pioPitchK.ToString("0.00", Inv), false);
+            }
+            if (rollFlips.Count >= 5 && now - rollAdjT > 16f && pioRollK > 0.31)
+            {
+                pioRollK = Math.Max(0.3, pioRollK * 0.6); rollAdjT = now; rollFlips.Clear(); mjNext = 0;
+                Say("BUJANIE W PRZECHYLENIU – MechJeb RolKp/RolKi ×" + pioRollK.ToString("0.00", Inv), false);
+            }
+        }
+
+        private static void Flip(double rate, double thr, ref int sign, Queue<float> q, float now)
+        {
+            int sg = rate > thr ? 1 : rate < -thr ? -1 : 0;
+            if (sg != 0 && sg != sign) { if (sign != 0) q.Enqueue(now); sign = sg; }
+            while (q.Count > 0 && now - q.Peek() > 16f) q.Dequeue();
+        }
+
+        /// <summary>1.68.1: mj.airplane.&lt;pole&gt; z profilu (np. PitKp, RolKi) – wpisane do autopilota samolotowego MechJeba, gdy
+        /// trzyma on cokolwiek; po wyłączeniu wszystkiego – stare wartości wracają (MechJeb zapisuje je w ustawieniach statku).
+        /// 1.69: do tego mnożniki z wykrycia bujania (pochylenie, przechylenie) i automat ciągu łagodniej przy T/W &gt; 0,6.</summary>
         private void MjGains(Vessel v)
         {
+            object ap0 = FlightProgramRunner.AirplaneOf(v);
+            PioWatch(v, ap0);
             if (Time.realtimeSinceStartup < mjNext) return;
             mjNext = Time.realtimeSinceStartup + 1f;
-            object ap = FlightProgramRunner.AirplaneOf(v);
-            if (mjAp != null && !ReferenceEquals(ap, mjAp)) RestoreMj();          // inny statek
-            if (ap == null || prof == null || prof.mjAirplane.Count == 0) { if (mjAp != null && ap != null) RestoreMj(); return; }
+            object ap = ap0;
+            if (mjAp != null && !ReferenceEquals(ap, mjAp)) { RestoreMj(); pioPitchK = pioRollK = 1; }   // inny statek
+            if (ap == null) return;
             bool on = FlightProgramRunner.GetB(ap, "HeadingHoldEnabled") || FlightProgramRunner.GetB(ap, "AltitudeHoldEnabled") ||
                       FlightProgramRunner.GetB(ap, "VertSpeedHoldEnabled") || FlightProgramRunner.GetB(ap, "RollHoldEnabled") || FlightProgramRunner.GetB(ap, "SpeedHoldEnabled");
             if (!on) { if (mjAp != null) RestoreMj(); return; }
-            var set = new List<string>();
-            foreach (KeyValuePair<string, string> kv in prof.mjAirplane)
+            var want = new Dictionary<string, double>();
+            if (prof != null)
+                foreach (KeyValuePair<string, string> kv in prof.mjAirplane)
+                { double w; if (double.TryParse(kv.Value, NumberStyles.Float, Inv, out w)) want[kv.Key] = w; }
+            double tw = ThrustToWeight(v), accK = tw > 0.6 ? 0.6 / tw : 1;
+            foreach (string key in Managed)
             {
-                double want; if (!double.TryParse(kv.Value, NumberStyles.Float, Inv, out want)) continue;
+                double mult = key.StartsWith("Pit") ? pioPitchK : key.StartsWith("Rol") ? pioRollK : (want.ContainsKey(key) ? 1 : accK);
+                if (mult >= 0.999 && !want.ContainsKey(key)) continue;
+                double cur = FlightProgramRunner.GetD(ap, key); if (double.IsNaN(cur)) continue;
+                double baseV = want.ContainsKey(key) ? want[key] : mjSaved.ContainsKey(key) ? mjSaved[key] : cur;
+                want[key] = baseV * mult;
+            }
+            var set = new List<string>();
+            foreach (KeyValuePair<string, double> kv in want)
+            {
                 double cur = FlightProgramRunner.GetD(ap, kv.Key);
                 if (double.IsNaN(cur)) continue;                                      // nie ma takiego pola
                 if (!mjSaved.ContainsKey(kv.Key)) mjSaved[kv.Key] = cur;
-                if (Math.Abs(cur - want) > 1e-9) { FlightProgramRunner.SetF(ap, kv.Key, want); set.Add(kv.Key + " " + cur.ToString("0.###", Inv) + "→" + want.ToString("0.###", Inv)); }
+                if (Math.Abs(cur - kv.Value) > 1e-6) { FlightProgramRunner.SetF(ap, kv.Key, kv.Value); set.Add(kv.Key + " " + cur.ToString("0.###", Inv) + "→" + kv.Value.ToString("0.###", Inv)); }
             }
             mjAp = ap;
-            if (set.Count > 0) FlightLogger.Event("АП-105: MechJeb nastawy z profilu „" + prof.name + "”: " + string.Join(", ", set.ToArray()));
+            if (set.Count > 0) FlightLogger.Event("АП-105: MechJeb nastawy" + (prof != null ? " z profilu „" + prof.name + "”" : "") + (accK < 1 ? ", T/W " + tw.ToString("0.00", Inv) : "") + ": " + string.Join(", ", set.ToArray()));
         }
 
         private void RestoreMj()

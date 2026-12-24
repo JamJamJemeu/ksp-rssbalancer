@@ -408,6 +408,7 @@ namespace RSSBalancer
             double vst = Lq > 1e-6 ? Math.Sqrt(2 * (W / Lq) / 1.225) : 999;
             vst = Math.Max(20, Math.Min(150, vst));
             double thr = 0; bool air = false, rocket = false;
+            Vector3d com = v.CoMD, mom = Vector3d.zero;
             foreach (Part p in v.parts)
                 foreach (ModuleEngines en in p.FindModulesImplementing<ModuleEngines>())
                 {
@@ -416,7 +417,19 @@ namespace RSSBalancer
                     if (solid) continue;
                     thr += en.maxThrust * (ab ? 1.0 : 0.0);
                     air |= ab; rocket |= !ab;
+                    // 1.69: ramię ciągu względem środka masy (moment pochylający przy zmianie gazu)
+                    if (ab && en.thrustTransforms != null)
+                    {
+                        int n = en.thrustTransforms.Count;
+                        for (int i = 0; i < n; i++)
+                        {
+                            Transform t = en.thrustTransforms[i]; if (t == null) continue;
+                            float mult = en.thrustTransformMultipliers != null && en.thrustTransformMultipliers.Count == n ? en.thrustTransformMultipliers[i] : 1f / n;
+                            mom += Vector3d.Cross((Vector3d)t.position - com, -(Vector3d)t.forward * en.maxThrust * mult);
+                        }
+                    }
                 }
+            double pitchArm = thr > 0 ? Math.Abs(Vector3d.Dot(mom, (Vector3d)v.ReferenceTransform.right)) / thr : 0;   // [m]
             double tw = thr / W;
             e.name = "AUTO: " + v.vesselName;
             e.file = "";
@@ -428,9 +441,13 @@ namespace RSSBalancer
             e.node = new ConfigNode("VEHICLE");
             e.node.AddValue("pat.alt", e.powered ? "500" : "4000");
             e.node.AddValue("pat.bank", e.powered ? (m > 30 ? "25" : "30") : "30");
+            // 1.69: silniki daleko od osi środka masy (GSR Spirali 24.12 13:35: pełny gaz → nos w górę o 12° w sekundę, gaz 0 →
+            // nos w dół; bujanie co ~6 s aż do rozbicia) – moment ciągu kompensowany jak w OK-GLI
+            if (e.powered && pitchArm > 0.3) e.thrustLineFix = true;
             e.estimateInfo = "szacunek: masa " + m.ToString("F2", Inv) + " t, nośność " + (Lq * 1000).ToString("F3", Inv) + " kN/kPa przy " + EstAoA.ToString("F0", Inv) +
                              "° → przeciągnięcie ≈ " + vst.ToString("F0", Inv) + " m/s EAS; silniki odrzutowe " + thr.ToString("F0", Inv) + " kN (T/W " + tw.ToString("F2", Inv) + ")" +
-                             (e.powered ? " → lot z silnikiem (jak MiG-105)" : " → szybowanie (jak Buran/OK-GLI)");
+                             (e.powered ? " → lot z silnikiem (jak MiG-105)" : " → szybowanie (jak Buran/OK-GLI)") +
+                             (air ? "; ramię ciągu " + pitchArm.ToString("F2", Inv) + " m" + (e.thrustLineFix ? " → kompensacja momentu ciągu" : "") : "");
             return e;
         }
 

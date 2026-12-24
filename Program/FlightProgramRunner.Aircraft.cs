@@ -511,7 +511,7 @@ namespace RSSBalancer
 
         private void SteerFbw(FlightCtrlState s)
         {
-            if (patternOn && VehicleProfile.Current.thrustLineFix) ThrustLineFix();
+            if ((patternOn || (approachOn && VehicleProfile.Current.powered)) && VehicleProfile.Current.thrustLineFix) ThrustLineFix();
             if (double.IsNaN(steerHdg) || vessel == null || !vessel.Landed) { lastYawHdg = double.NaN; return; }
             Vector3d up = (vessel.CoMD - vessel.mainBody.position).normalized;
             Vector3d north = Vector3d.Exclude(up, vessel.mainBody.transform.up).normalized, east = Vector3d.Cross(up, north).normalized;
