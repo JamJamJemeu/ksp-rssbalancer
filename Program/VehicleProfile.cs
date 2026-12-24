@@ -51,7 +51,9 @@ namespace RSSBalancer
         public string estimateInfo = "";                            // profil szacunkowy: skąd liczby
         public FlapsCfg flaps;                                      // 1.68: węzeł FLAPS – klapy w АП-105 (null = autopilot nie rusza klap)
         public ReverseCfg reverse;                                  // 1.68: węzeł REVERSE – hamowanie śmigłami/odwracaczem ciągu
-        public bool baseEstimate;                                   // 1.68: „base = szacunek” – brakujące klucze z szacunku samolotu, nie z Burana
+        public bool baseEstimate;
+        public readonly Dictionary<string, string> mjAirplane = new Dictionary<string, string>();   // 1.68.1: mj.airplane.<pole> – nastawy autopilota samolotowego MechJeba (PitKp…)
+        public double rolloutRudder;                                // 1.68.1: ster kierunku na pasie (0 = jak dotąd, tylko przednie koło)                                   // 1.68: „base = szacunek” – brakujące klucze z szacunku samolotu, nie z Burana
 
         public static readonly VehicleProfile Default = new VehicleProfile();
         public static readonly List<VehicleProfile> List = new List<VehicleProfile>();
@@ -160,6 +162,9 @@ namespace RSSBalancer
             v.thrustLineFix = Flag(n.GetValue("thrustLineFix"), v.thrustLineFix);
             string fa = n.GetValue("foldAnim"); if (fa != null) { int c = fa.IndexOf("//"); v.foldAnim = (c >= 0 ? fa.Substring(0, c) : fa).Trim(); }
             ConfigNode fn = n.GetNode("FLAPS"); if (fn != null) v.flaps = ParseFlaps(fn);
+            foreach (ConfigNode.Value cv in n.values)
+                if (cv.name.StartsWith("mj.airplane.")) { string val = Str(cv.value); if (!string.IsNullOrEmpty(val)) v.mjAirplane[cv.name.Substring(12)] = val; }
+            v.rolloutRudder = Num(n.GetValue("rolloutRudder"), v.rolloutRudder);
             ConfigNode rn = n.GetNode("REVERSE"); if (rn != null) v.reverse = ParseReverse(rn);
             return v;
         }
@@ -202,7 +207,8 @@ namespace RSSBalancer
                 else Debug.Log("[RSSBalancer] FLAPS limit: zła linia „" + ls + "” (kąt prędkość na_kąt)");
             }
             f.limits.Sort((x, y) => y[0].CompareTo(x[0]));                // od największego kąta
-            if (n.HasValue("trim")) { double[] tx = null, ty = null; Table(n, "trim", ref tx, ref ty); f.trimX = tx; f.trimY = ty; }
+            if (n.HasValue("trimUp")) { double[] tx = null, ty = null; Table(n, "trimUp", ref tx, ref ty); f.trimX = tx; f.trimY = ty; f.trimUp = true; }
+            else if (n.HasValue("trim")) { double[] tx = null, ty = null; Table(n, "trim", ref tx, ref ty); f.trimX = tx; f.trimY = ty; }
             f.trimWash = Num(n.GetValue("trimWashout"), f.trimWash);
             f.trimMax = Num(n.GetValue("trimMax"), f.trimMax);
             f.asymDeg = Num(n.GetValue("asymmetry"), f.asymDeg);
@@ -218,6 +224,10 @@ namespace RSSBalancer
             r.offSpeed = Num(n.GetValue("offSpeed"), r.offSpeed);
             r.throttle = Math.Max(0, Math.Min(1, Num(n.GetValue("throttle"), r.throttle)));
             r.auto = Flag(n.GetValue("auto"), r.auto);
+            r.maxSpeed = Num(n.GetValue("maxSpeed"), r.maxSpeed);
+            r.groundTime = Num(n.GetValue("groundTime"), r.groundTime);
+            r.pitchStop = Num(n.GetValue("pitchStop"), r.pitchStop);
+            r.yawRateStop = Num(n.GetValue("yawRateStop"), r.yawRateStop);
             return r.anim.Length > 0 ? r : null;
         }
 

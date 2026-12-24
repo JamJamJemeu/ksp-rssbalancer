@@ -397,7 +397,7 @@ namespace RSSBalancer
                 SetF(ap, "RollLimit", rollLim);
                 // hamulec aerodynamiczny przy nadmiarze prędkości
                 // hamulec (rozchylony ster kierunku w Buranie) trzyma prędkość na stromej ścieżce
-                bool wantBrakes = farAway ? hacBrake : easNow > vp.brakeEas || (flare && easNow > 1.25 * vSt && hr > 15) || (vp.powered && !flare && easNow > 1.15 * easT);
+                bool wantBrakes = farAway ? hacBrake : easNow > vp.brakeEas || (flare && easNow > 1.25 * vSt && hr > 15) || (vp.powered && hasAirbrakes && !flare && easNow > 1.15 * easT);   // 1.68.1: bez hamulców aerodynamicznych grupa Brakes przełączała klapy Tu-95
                 if (wantBrakes != brakesOut) { brakesOut = wantBrakes; vessel.ActionGroups.SetGroup(KSPActionGroup.Brakes, wantBrakes); }
             }
             vs = Math.Max(-250, Math.Min(0, vs));

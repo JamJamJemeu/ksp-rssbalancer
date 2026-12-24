@@ -22,7 +22,8 @@ namespace RSSBalancer
         public double rate = 6;                           // płynna zmiana kąta [°/s] (napęd klap)
         public double gaThrottle = 0.9, gaVs = 2, gaTime = 2;   // odejście: gaz ≥, wznoszenie > [m/s] przez [s]
         public readonly List<double[]> limits = new List<double[]>();   // {kąt, prędkość [km/h], na kąt}: zabezpieczenie
-        public double[] trimX, trimY;                     // kąt klap → ster wysokości [°] potrzebny do lotu poziomego (pole deflection)
+        public double[] trimX, trimY;                     // kąt klap → ster wysokości [°] potrzebny do lotu poziomego
+        public bool trimUp;                               // 1.68.1: trimUp – stopnie „nos w górę” (dodatnie = drążek do siebie); trim – pole deflection (znak z pomiaru)
         public double trimWash = 8, trimMax = 0.35;       // korekta wyprzedzająca wygasa w [s]; najwyżej [wychylenie drążka]
         public double asymDeg = 4;                        // różnica wychyleń klap [°] → stop
         public double rollStop = 8;                       // niezadany przechył [°] w ruchu klap → stop
@@ -46,6 +47,9 @@ namespace RSSBalancer
         public double offSpeed = 60;                      // poniżej [km/h]: gaz 0, potem wyłączenie
         public double throttle = 1;                       // gaz na wstecznym
         public bool auto = true;                          // sam po przyziemieniu (program lądowania albo klapy AUTO)
+        public double maxSpeed = 200;                     // 1.68.1: włączanie dopiero poniżej [km/h]
+        public double groundTime = 2;                     // … i po tylu [s] wszystkich kół na ziemi (bez odbić)
+        public double pitchStop = 3, yawRateStop = 4;     // przerwanie: nos w górę o [°] od włączenia albo obrót > [°/s]
     }
 
     /// <summary>Wejście jednego kroku logiki klap.</summary>

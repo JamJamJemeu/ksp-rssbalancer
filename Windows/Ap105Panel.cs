@@ -533,7 +533,7 @@ namespace RSSBalancer
             // --- РЕВЕРС
             bool rh = fc != null && fc.HasReverse;
             string rt = !rh ? L("НЕТ", "BRAK") :
-                        fc.ReverseState == FlapsControl.Rev.Engage ? L("ВКЛЮЧЕНИЕ", "WŁĄCZANIE") :
+                        fc.ReverseState == FlapsControl.Rev.Engage ? (fc.ReverseWaitsFlaps ? L("ЖДУ ЗАКРЫЛКИ", "CZEKA NA KLAPY") : L("ВКЛЮЧЕНИЕ", "WŁĄCZANIE")) :
                         fc.ReverseState == FlapsControl.Rev.Active ? L("ТОРМОЖЕНИЕ", "HAMOWANIE") :
                         fc.ReverseState == FlapsControl.Rev.Release ? L("ВЫКЛЮЧЕНИЕ", "WYŁĄCZANIE") :
                         !v.Landed ? L("БЛОК В ВОЗДУХЕ", "BLOKADA W LOCIE") : fc.ReverseOut ? L("ВКЛ (ВРУЧН.)", "WŁ (RĘCZNIE)") : L("ОТКЛ", "WYŁ");

@@ -108,6 +108,8 @@ namespace RSSBalancer
                 }
             }
             jetsAvail = HasJets(); jetAssist = false; vsCmdPrev = double.NaN;
+            hasAirbrakes = false;
+            foreach (Part p in vessel.parts) if (p.FindModuleImplementing<ModuleAeroSurface>() != null) { hasAirbrakes = true; break; }
             object pool = Users(ap);
             if (pool != null) PoolCall(pool, "Add");
             SetF(ap, "PitchDownLimit", 35.0);
@@ -510,7 +512,7 @@ namespace RSSBalancer
         private void SteerFbw(FlightCtrlState s)
         {
             if (patternOn && VehicleProfile.Current.thrustLineFix) ThrustLineFix();
-            if (double.IsNaN(steerHdg) || vessel == null || !vessel.Landed) return;
+            if (double.IsNaN(steerHdg) || vessel == null || !vessel.Landed) { lastYawHdg = double.NaN; return; }
             Vector3d up = (vessel.CoMD - vessel.mainBody.position).normalized;
             Vector3d north = Vector3d.Exclude(up, vessel.mainBody.transform.up).normalized, east = Vector3d.Cross(up, north).normalized;
             Vector3d fwd = (Vector3d)vessel.ReferenceTransform.up;
@@ -518,6 +520,18 @@ namespace RSSBalancer
             double err = ((steerHdg - hdg + 540) % 360) - 180;
             double gain = Math.Min(1.0, 25.0 / Math.Max(1, vessel.srfSpeed));     // przy dużej prędkości mniejszy skręt kółka
             s.wheelSteer = Mathf.Clamp((float)(-err / 12.0 * gain), -1f, 1f);     // A (+1) = w lewo
+            // 1.68.1: ster kierunku na pasie (profil rolloutRudder > 0): PD na kursie, tłumienie obrotu; lotki poziomo zamiast
+            // „kurs → przechylenie” MechJeba (na kołach bez sensu). Tu-95 24.12 10:18: samo przednie koło nie utrzymało kursu.
+            double rr = VehicleProfile.Current.rolloutRudder;
+            if (rr > 0 && vessel.srfSpeed > 10)
+            {
+                double dtS = Math.Max(0.005, TimeWarp.fixedDeltaTime);
+                double yawRate = double.IsNaN(lastYawHdg) ? 0 : (((hdg - lastYawHdg + 540) % 360) - 180) / dtS;   // °/s, + = w prawo
+                double ky = Math.Min(1.0, 60.0 / Math.Max(20, vessel.srfSpeed));        // szybciej – ster skuteczniejszy
+                s.yaw = Mathf.Clamp((float)(rr * ky * (err * 0.08 - yawRate * 0.25)), -1f, 1f);   // yaw + = nos w prawo
+                s.roll = 0f;
+            }
+            lastYawHdg = hdg;
             // po przyziemieniu: elewony lekko w dół dopiero po opuszczeniu nosa (< ~290 km/h). Lot 23:23: −0,5 od razu przy
             // 400 km/h mocno docisnął przednie koło („taczka”) – przy 330 km/h Buranem zarzuciło o 95° w lewo.
             if (rolloutNoseDown && vessel.srfSpeed > 15 && vessel.srfSpeed < 80) s.pitch = -0.15f;
@@ -589,6 +603,8 @@ namespace RSSBalancer
         /// </summary>
         private double nextALog;
         private bool brakesOut, lowEnergy, rolloutNoseDown, chuteDone;
+        private bool hasAirbrakes;            // 1.68.1: prawdziwe hamulce aerodynamiczne (ModuleAeroSurface) – tylko wtedy grupa Brakes w powietrzu dla samolotu z silnikami
+        private double lastYawHdg = double.NaN;
 
         // ------------------------------------------------------------------ wyprowadzanie z korkociągu
         // Lot 2026-11-19 21:20: przy przeciągnięciu autopilot samolotowy MechJeba (kurs + prędkość pionowa) tylko

@@ -77,7 +77,7 @@ namespace RSSBalancer
         public static bool AutoPref = true;   // zapamiętane w ap105.cfg (okno)
 
         private void Awake() { Instance = this; }
-        private void OnDestroy() { if (Instance == this) Instance = null; Unhook(); }
+        private void OnDestroy() { if (Instance == this) Instance = null; Unhook(); try { RestoreMj(); } catch { } }
 
         private void Say(string s, bool screen = true)
         {
@@ -113,6 +113,7 @@ namespace RSSBalancer
             if (rev == Rev.Idle)
             {
                 if (!OnGround()) { Say("РЕВЕРС ТОЛЬКО НА ЗЕМЛЕ / REWERS TYLKO NA ZIEMI"); return; }
+                if (vessel.srfSpeed * 3.6 > rcfg.maxSpeed) { Say("REWERS DOPIERO PONIŻEJ " + rcfg.maxSpeed.ToString("0", Inv) + " KM/H"); return; }
                 rev = Rev.Engage; revManual = true;
                 FlightLogger.Event("АП-105: rewers – włączenie ręczne");
             }
@@ -231,6 +232,7 @@ namespace RSSBalancer
                 if (newVessel) { mode = Mode.Off; autoInit = false; rev = Rev.Idle; revDone = false; trimRef = double.NaN; logic = null; }
                 Hook();
             }
+            MjGains(v);
             if (flaps.Count == 0 && revs.Count == 0) return;
             float dt = TimeWarp.fixedDeltaTime;
 
@@ -243,20 +245,38 @@ namespace RSSBalancer
             // AUTO z zapamiętanego wyboru: raz na statek, gdy profil ma FLAPS
             if (!autoInit && cfg != null && flaps.Count > 0) { autoInit = true; bool shown = Ap105Panel.Show; if (AutoPref && invertInfo.Length == 0) SetAuto(true, "zapamiętane"); }
 
-            // gracz przestawił klapy (klawisz/grupa akcji, suwak) – AUTO wyłączone do ponownego włączenia
+            // Gracz przestawił klapy (klawisz 5 = grupa akcji na WSZYSTKICH klapach, suwak) – AUTO wyłączone do ponownego
+            // włączenia. 1.68.1: zmiana tylko części klap to nie gracz (lot Tu-95 24.12 10:18: dwie z czterech klap same
+            // chowały się i wysuwały razem z grupą Brakes) – przywracamy stan autopilota i zapisujemy, które części.
             if (mode != Mode.Off)
+            {
+                int changed = 0; var who = new List<string>();
                 for (int i = 0; i < flaps.Count; i++)
                 {
                     ModuleControlSurface m = flaps[i];
-                    if (m.deploy != lastDeploy[i] || (m.deploy && Math.Abs(m.deployAngle - lastAngle[i]) > 0.5f))
+                    if (m.deploy != lastDeploy[i] || (m.deploy && Math.Abs(m.deployAngle - lastAngle[i]) > 0.5f)) { changed++; who.Add(m.part.partInfo.title); }
+                }
+                bool brakesNow = v.ActionGroups[KSPActionGroup.Brakes];
+                bool brakesFlip = brakesNow != lastBrakes;
+                if (changed > 0 && changed == flaps.Count && !brakesFlip)
+                {
+                    double ps = 0; int n = 0;
+                    foreach (ModuleControlSurface f in flaps) if (f.deploy) { ps += f.deployAngle; n++; }
+                    Say("KLAPY RĘCZNIE (" + (n > 0 ? (ps / n).ToString("0", Inv) : "0") + "°) – AUTO WYŁĄCZONE", false);
+                    mode = Mode.Off; logic = null;
+                }
+                else if (changed > 0)
+                {
+                    if (Time.realtimeSinceStartup - extWarnT > 10f)
                     {
-                        double ps = 0; int n = 0;
-                        foreach (ModuleControlSurface f in flaps) if (f.deploy) { ps += f.deployAngle; n++; }
-                        Say("KLAPY RĘCZNIE (" + (n > 0 ? (ps / n).ToString("0", Inv) : "0") + "°) – AUTO WYŁĄCZONE", false);
-                        mode = Mode.Off; logic = null;
-                        break;
+                        extWarnT = Time.realtimeSinceStartup;
+                        FlightLogger.Event("АП-105: klapy zmienione z zewnątrz (" + changed + " z " + flaps.Count + ": " + string.Join(", ", who.ToArray()) +
+                                           (brakesFlip ? ", razem z grupą Brakes" : "") + ") – przywrócone; sprawdź grupy akcji klap w hangarze");
                     }
                 }
+                lastBrakes = brakesNow;
+            }
+            else lastBrakes = v.ActionGroups[KSPActionGroup.Brakes];
 
             FlightProgramRunner run = FlightProgramRunner.Instance;
             double eas = Math.Sqrt(2 * v.dynamicPressurekPa * 1000 / 1.225) * 3.6;
@@ -291,6 +311,7 @@ namespace RSSBalancer
         }
 
         private double lastActual;
+        private bool lastBrakes; private float extWarnT = -100f;
 
         private void Write(double a)
         {
@@ -354,6 +375,44 @@ namespace RSSBalancer
             return h < 0 ? h + 360 : h;
         }
 
+        // ------------------------------------------------------------------ nastawy MechJeba z profilu
+
+        private readonly Dictionary<string, double> mjSaved = new Dictionary<string, double>();
+        private object mjAp; private float mjNext;
+
+        /// <summary>1.68.1: mj.airplane.&lt;pole&gt; z profilu (np. PitKp, RolKi) – wpisane do autopilota samolotowego MechJeba, gdy
+        /// trzyma on cokolwiek (kurs, wysokość, prędkość pionową, przechylenie); po wyłączeniu wszystkiego – stare wartości wracają
+        /// (MechJeb zapisuje je w ustawieniach statku). Tu-95 24.12 10:18: domyślne nastawy dawały bujanie ±10 m/s i ±30° przechylenia.</summary>
+        private void MjGains(Vessel v)
+        {
+            if (Time.realtimeSinceStartup < mjNext) return;
+            mjNext = Time.realtimeSinceStartup + 1f;
+            object ap = FlightProgramRunner.AirplaneOf(v);
+            if (mjAp != null && !ReferenceEquals(ap, mjAp)) RestoreMj();          // inny statek
+            if (ap == null || prof == null || prof.mjAirplane.Count == 0) { if (mjAp != null && ap != null) RestoreMj(); return; }
+            bool on = FlightProgramRunner.GetB(ap, "HeadingHoldEnabled") || FlightProgramRunner.GetB(ap, "AltitudeHoldEnabled") ||
+                      FlightProgramRunner.GetB(ap, "VertSpeedHoldEnabled") || FlightProgramRunner.GetB(ap, "RollHoldEnabled") || FlightProgramRunner.GetB(ap, "SpeedHoldEnabled");
+            if (!on) { if (mjAp != null) RestoreMj(); return; }
+            var set = new List<string>();
+            foreach (KeyValuePair<string, string> kv in prof.mjAirplane)
+            {
+                double want; if (!double.TryParse(kv.Value, NumberStyles.Float, Inv, out want)) continue;
+                double cur = FlightProgramRunner.GetD(ap, kv.Key);
+                if (double.IsNaN(cur)) continue;                                      // nie ma takiego pola
+                if (!mjSaved.ContainsKey(kv.Key)) mjSaved[kv.Key] = cur;
+                if (Math.Abs(cur - want) > 1e-9) { FlightProgramRunner.SetF(ap, kv.Key, want); set.Add(kv.Key + " " + cur.ToString("0.###", Inv) + "→" + want.ToString("0.###", Inv)); }
+            }
+            mjAp = ap;
+            if (set.Count > 0) FlightLogger.Event("АП-105: MechJeb nastawy z profilu „" + prof.name + "”: " + string.Join(", ", set.ToArray()));
+        }
+
+        private void RestoreMj()
+        {
+            if (mjAp != null) foreach (KeyValuePair<string, double> kv in mjSaved) FlightProgramRunner.SetF(mjAp, kv.Key, kv.Value);
+            if (mjSaved.Count > 0) FlightLogger.Event("АП-105: MechJeb – przywrócone poprzednie nastawy (" + mjSaved.Count + ")");
+            mjSaved.Clear(); mjAp = null;
+        }
+
         // ------------------------------------------------------------------ wyważenie
 
         /// <summary>Stery wysokości: wychylenie [°] na jednostkę drążka mierzone w locie (znak zależy od modelu części).</summary>
@@ -390,9 +449,13 @@ namespace RSSBalancer
             bool apPitch = (ap != null && (FlightProgramRunner.GetB(ap, "AltitudeHoldEnabled") || FlightProgramRunner.GetB(ap, "VertSpeedHoldEnabled"))) ||
                            (run != null && run.AircraftProgramFlying);
             if (!apPitch || double.IsNaN(kElev)) return;
-            ff = Math.Max(-cfg.trimMax, Math.Min(cfg.trimMax, (tr - trimRef) / kElev * trimSign));
+            ff = Math.Max(-cfg.trimMax, Math.Min(cfg.trimMax, Ff(tr - trimRef)));
             s.pitch = Mathf.Clamp(s.pitch + (float)ff, -1f, 1f);
         }
+
+        /// <summary>Zmiana wychylenia drążka [−1…1] dla zmiany potrzebnego steru: trimUp – stopnie „nos w górę” (drążek +
+        /// to zawsze nos w górę, liczy się tylko wielkość przełożenia), trim – w jednostkach pola deflection (znak z pomiaru).</summary>
+        private double Ff(double dTrim) { return (cfg.trimUp ? dTrim / Math.Abs(kElev) : dTrim / kElev) * trimSign; }
 
         /// <summary>Sprawdzenie znaku korekty: po ustaleniu się lotu porównuje, jak naprawdę zmienił się drążek autopilota,
         /// z przewidywaniem z tabeli trim. Przeciwny znak (inna konwencja „deflection” niż w tabeli) – znak odwrócony, w dzienniku.</summary>
@@ -408,7 +471,7 @@ namespace RSSBalancer
             if (learnEnd < 0) learnEnd = Time.time;                 // koniec ruchu – czekamy na ustalenie lotu
             if (Time.time - learnEnd < 12f) return;
             learnArmed = false;
-            double pred = (cfg.Trim(actual) - learnTr0) / kElev * trimSign, got = pRawAvg - learnP0;
+            double pred = Ff(cfg.Trim(actual) - learnTr0), got = pRawAvg - learnP0;
             if (Math.Abs(eas - learnV0) > 15 || Math.Abs(pred) < 0.08 || Math.Abs(got) < 0.05) return;
             if (Math.Sign(pred) == Math.Sign(got))
             { FlightLogger.Event("АП-105: wyważenie – znak korekty zgodny (przewidziane " + pred.ToString("+0.00;-0.00", Inv) + ", autopilot " + got.ToString("+0.00;-0.00", Inv) + ")"); return; }
@@ -418,11 +481,28 @@ namespace RSSBalancer
 
         // ------------------------------------------------------------------ rewers
 
+        private float allGroundT = -1; private double revPitch0 = double.NaN; private bool revWaitFlaps;
+        public bool ReverseWaitsFlaps { get { return revWaitFlaps; } }
+
+        private bool AllWheelsGround()
+        {
+            if (wheels.Count == 0) return vessel.Landed;
+            foreach (ModuleWheelBase w in wheels) if (w != null && !w.isGrounded) return false;
+            return true;
+        }
+
+        private static double PitchDeg(Vessel v)
+        {
+            Vector3d up = (v.CoMD - v.mainBody.position).normalized;
+            return Math.Asin(Math.Max(-1, Math.Min(1, Vector3d.Dot((Vector3d)v.ReferenceTransform.up, up)))) * 180 / Math.PI;
+        }
+
         private void Reverse(Vessel v, double eas, double agl, bool mainGround, FlightProgramRunner run)
         {
             if (revs.Count == 0 || rcfg == null) return;
             bool ground = v.Landed && mainGround;
             double V = v.srfSpeed * 3.6;
+            revWaitFlaps = false;
             if (!ground)
             {
                 // gra nie blokuje rewersu w powietrzu – blokujemy my
@@ -432,22 +512,49 @@ namespace RSSBalancer
                 if (on && !revAirWarned) { revAirWarned = true; Say("REWERS W POWIETRZU ZABLOKOWANY – wyłączony"); }
                 if (rev != Rev.Idle) { FlightLogger.Event("АП-105: rewers przerwany – samolot w powietrzu (h " + agl.ToString("0", Inv) + " m)"); rev = Rev.Idle; }
                 if (agl > 20) revDone = false;
+                allGroundT = -1; revPitch0 = double.NaN;
                 return;
             }
             revAirWarned = false;
+            bool allG = AllWheelsGround();
+            if (allG) { if (allGroundT < 0) allGroundT = Time.time; } else allGroundT = -1;
+            float gT = allGroundT < 0 ? 0 : Time.time - allGroundT;
+
+            // 1.68.1: nadzór, kto by nie włączył (także klawisz 7): lot Tu-95 24.12 10:18 – śmigła przestawione przy 200 km/h,
+            // samolot w 4 s zadarł nos do 50° i obrócił się o 85° na pasie. Nos w górę albo obrót – natychmiast z powrotem.
+            bool out_ = ReverseOut;
+            if (out_ || rev == Rev.Engage || rev == Rev.Active)
+            {
+                double pitch = PitchDeg(v);
+                if (double.IsNaN(revPitch0)) revPitch0 = pitch;
+                double yawRate = Math.Abs(Vector3.Dot(v.angularVelocity, v.ReferenceTransform.forward)) * 180 / Math.PI;   // oś pionowa statku
+                string why = pitch - revPitch0 > rcfg.pitchStop ? "nos w górę o " + (pitch - revPitch0).ToString("0.0", Inv) + "°"
+                           : yawRate > rcfg.yawRateStop && V > 30 ? "obrót " + yawRate.ToString("0.0", Inv) + "°/s" : null;
+                if (why != null && rev != Rev.Release)
+                {
+                    FlightInputHandler.state.mainThrottle = 0f;
+                    foreach (ModuleAnimateGeneric m in revs) if (m != null && !m.animSwitch) m.Toggle();
+                    rev = Rev.Release; revDone = true;
+                    Say("REWERS PRZERWANY: " + why + " przy " + V.ToString("0", Inv) + " km/h");
+                }
+            }
+            else revPitch0 = double.NaN;
+
             switch (rev)
             {
                 case Rev.Idle:
                     {
                         bool landing = (mode == Mode.Auto && logic != null && logic.phase == FlapsLogic.Phase.Rollout) ||
                                        (run != null && run.ApproachOn && run.LandingVerdict.Length > 0);
-                        if (rcfg.auto && landing && !revDone && V > rcfg.offSpeed + 15)
-                        { rev = Rev.Engage; revManual = false; FlightLogger.Event("АП-105: rewers – po przyziemieniu, " + V.ToString("0", Inv) + " km/h"); }
+                        // dopiero po pewnym przyziemieniu: wszystkie koła (z przednim) na ziemi od groundTime s, poniżej maxSpeed
+                        if (rcfg.auto && landing && !revDone && V > rcfg.offSpeed + 15 && V < rcfg.maxSpeed && gT >= rcfg.groundTime)
+                        { rev = Rev.Engage; revManual = false; FlightLogger.Event("АП-105: rewers – po przyziemieniu, " + V.ToString("0", Inv) + " km/h, koła na ziemi " + gT.ToString("0.0", Inv) + " s"); }
                         break;
                     }
                 case Rev.Engage:
                     {
-                        if (flaps.Count > 0 && actual > 1.0) break;                 // najpierw klapy schowane
+                        if (flaps.Count > 0 && actual > 1.0) { revWaitFlaps = true; break; }   // najpierw klapy schowane
+                        if (!allG) break;                                                     // przednie koło w górze – czekamy
                         FlightInputHandler.state.mainThrottle = 0f;
                         bool all = true;
                         foreach (ModuleAnimateGeneric m in revs) { if (m.animSwitch) m.Toggle(); if (m.animTime < 0.99f) all = false; }
