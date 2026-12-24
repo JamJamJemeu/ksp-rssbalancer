@@ -454,6 +454,7 @@ namespace RSSBalancer
 
         private void RestoreMj()
         {
+            if (HomeReturn.Instance != null && HomeReturn.Instance.OwnsAp(mjAp)) { mjSaved.Clear(); mjAp = null; return; }   // ДОМОЙ trzyma nastawy profilu
             if (mjAp != null) foreach (KeyValuePair<string, double> kv in mjSaved) FlightProgramRunner.SetF(mjAp, kv.Key, kv.Value);
             if (mjSaved.Count > 0) FlightLogger.Event("АП-105: MechJeb – przywrócone poprzednie nastawy (" + mjSaved.Count + ")");
             mjSaved.Clear(); mjAp = null;

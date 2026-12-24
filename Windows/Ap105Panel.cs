@@ -27,7 +27,7 @@ namespace RSSBalancer
         // współrzędne – takie same jak w tools/panelart/bake_ap105.py
         private static readonly float[] ModeX = { 510, 560, 610, 660, 710 };
         private const float ModeY = 157;
-        private static readonly float[] ProgX = { 522, 584, 646 };
+        private static readonly float[] ProgX = { 512, 560, 608, 656 };   // 1.69: + ДОМОЙ
         private const float ProgY = 270;
         private static readonly float[] BankX = { 628, 672, 716 };
         private static readonly float[] SetX = { 30, 200, 370, 520 };
@@ -157,6 +157,7 @@ namespace RSSBalancer
 
         private void TakeOver(object ap)
         {
+            if (HomeReturn.Instance != null) HomeReturn.Instance.Stop(FlightGlobals.ActiveVessel, "АП", false);
             if (apMod != null && apMod != ap) FlightProgramRunner.UserCall(apMod, this, false);
             apMod = ap; apOn = true;
             FlightProgramRunner.UserCall(ap, this, true);
@@ -283,6 +284,7 @@ namespace RSSBalancer
                 if (near != Airports.Selected) Airports.Select(near);
             }
             else if (Airports.Selected == null) { Say(L("ВЫБЕРИ АЭРОДРОМ", "WYBIERZ LOTNISKO")); return; }
+            if (HomeReturn.Instance != null && v != null) HomeReturn.Instance.Stop(v, "program", false);
             string r = run.BeginFile(file);
             Say(r.Length == 0 ? what : L("ОШИБКА: ", "BŁĄD: ") + r);
             // 1.68: program z profilem, który ma klapy – klapy AUTO (ręczny wybór wyłącza je do ponownego włączenia)
@@ -294,6 +296,7 @@ namespace RSSBalancer
         {
             FlightProgramRunner run = FlightProgramRunner.Instance;
             if (run != null && (run.Active || run.AircraftProgramFlying)) run.Stop();
+            if (HomeReturn.Instance != null) HomeReturn.Instance.Stop(FlightGlobals.ActiveVessel, "ОТКЛ");
             ApOff(false);
             stab = kurs = vys = skor = vert = false;
             Say(L("ВСЁ ОТКЛЮЧЕНО – РУЧНОЕ УПРАВЛЕНИЕ", "WSZYSTKO WYŁĄCZONE – STEROWANIE RĘCZNE"));
@@ -384,6 +387,21 @@ namespace RSSBalancer
                 StartProgram(landed ? progCircuit : progJoin, landed ? L("КРУГ: ВЗЛЁТ, КРУГ, ПОСАДКА", "KRĄG: START, KRĄG, LĄDOWANIE") : L("КРУГ: ВХОД В КРУГ", "KRĄG: DOŁĄCZENIE"));
             if (PanelArt.RoundButton(new Vector2(ProgX[2], ProgY), 32, false, !landed && !prog))
                 StartProgram(progJoin, L("ЗАХОД НА ПОСАДКУ", "ZAJŚCIE DO LĄDOWANIA"));
+            // 1.69: ДОМОЙ – powrót na wybrane lotnisko i krążenie, także po przełączeniu na inny statek
+            HomeReturn hr = HomeReturn.Instance;
+            bool homeOn = hr != null && hr.Active(v);
+            PanelArt.Lamp(new Vector2(ProgX[3], 244), 14, "amber", homeOn);
+            if (PanelArt.RoundButton(new Vector2(ProgX[3], ProgY), 32, false, hr != null && !landed))
+            {
+                if (homeOn) { hr.Stop(v, "przycisk ДОМОЙ"); Say(L("ДОМОЙ ОТКЛ", "POWRÓT WYŁ")); }
+                else
+                {
+                    if (run != null && (run.Active || run.AircraftProgramFlying)) run.Stop();
+                    ApOff(false); stab = kurs = vys = skor = vert = false;
+                    string e = hr.Begin(v, Airports.Selected);
+                    Say(e.Length == 0 ? L("ДОМОЙ: ", "POWRÓT: ") + Airports.Selected.name + L(" – МОЖНО ПЕРЕКЛЮЧИТЬСЯ", " – MOŻESZ SIĘ PRZEŁĄCZYĆ") : e);
+                }
+            }
             if (PanelArt.RoundButton(new Vector2(715, ProgY), 34, true)) AllOff();
 
             // ---- ОГРАН. КРЕНА
@@ -418,6 +436,8 @@ namespace RSSBalancer
                 l2 = Time.realtimeSinceStartup - msgT < 8 && msg.Length > 0 ? msg :
                      L("V ", "V ") + ias.ToString("0", Inv) + L(" КМ/Ч  H ", " KM/H  H ") + alt.ToString("0", Inv) + L(" М  VY ", " M  VY ") + vs.ToString("+0.0;-0.0", Inv) + L(" М/С  ТЯГА ", " M/S  CIĄG ") + ThrustPct(v).ToString("0", Inv) + "%";
             }
+            if (!prog && HomeReturn.Instance != null && HomeReturn.Instance.AnyActive && !(Time.realtimeSinceStartup - msgT < 8 && msg.Length > 0))
+                l2 = L("ДОМОЙ: ", "POWRÓT: ") + HomeReturn.Instance.Status(v);
             FlapsControl fcw = FlapsControl.Instance;
             if (fcw != null && fcw.Warning.Length > 0 && !(Time.realtimeSinceStartup - msgT < 8 && msg.Length > 0)) l2 = fcw.Warning;
             PanelArt.Status(new Rect(30, 675, 700, 44), Fit(l1.ToUpperInvariant(), 13, 680), Fit((l2 ?? "").ToUpperInvariant(), 13, 680));
