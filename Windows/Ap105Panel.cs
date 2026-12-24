@@ -17,7 +17,7 @@ namespace RSSBalancer
     /// Pliki programów i domyślne wartości w PluginData/ap105.cfg (progTakeoff, progCircuit, progJoin, autoShowParts).
     /// </summary>
     [KSPAddon(KSPAddon.Startup.Flight, false)]
-    public class Ap105Panel : MonoBehaviour
+    public partial class Ap105Panel : MonoBehaviour
     {
         private const int WindowId = 0x52415035;
         private const float W = 760f, H = 734f;
@@ -311,6 +311,7 @@ namespace RSSBalancer
             Matrix4x4 old = GUI.matrix;
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
             P.Moved(GUI.Window(WindowId, P.Place(W, H), DrawWindow, "", GUIStyle.none));
+            FlapSettingsGUI();
             GUI.matrix = old;
         }
 
@@ -496,8 +497,9 @@ namespace RSSBalancer
         }
 
         // współrzędne bloku ЗАКРЫЛКИ / РЕВЕРС – jak w bake_ap105.py
-        private static readonly float[] FlapX = { 310, 352, 394 };
-        private const float FlapY = 636, FlapAutoX = 449, MoveLampX = 260, RevX = 680, RevLampX = 714;
+        private static readonly float[] FlapX = { 294, 328, 362 };
+        private const float FlapY = 636, FlapAutoX = 410, MoveLampX = 252, RevX = 680, RevLampX = 714, FlapSetX = 466;
+        private bool flapSetOpen;
 
         /// <summary>1.68: klapy 0/15/30 (z profilu) + AUTO, wskaźnik faktycznego wychylenia i lampka ruchu; rewers z blokadą w powietrzu.</summary>
         private void Flaps(Vessel v)
@@ -508,8 +510,19 @@ namespace RSSBalancer
             Color dimC = new Color(0.75f, 0.78f, 0.72f, 0.9f);
             string ft = !has ? L("НЕТ ЗАКРЫЛКОВ", "BRAK KLAP")
                       : fc.Actual.ToString("0.0", Inv) + "°/" + fc.Selected.ToString("0", Inv) + "°  " +
-                        (fc.CurrentMode == FlapsControl.Mode.Auto ? L("АВТО ", "AUTO ") + Faza(fc.PhaseName) : fc.CurrentMode == FlapsControl.Mode.Hold ? L("РУЧН.", "RĘCZNIE") : L("КЛАВИША", "KLAWISZ"));
-            PanelArt.Text(38, 627, Fit(ft.ToUpperInvariant(), 12, 186), 12, Amber, 0, 1.2f);
+                        (fc.CurrentMode == FlapsControl.Mode.Auto ? Faza(fc.PhaseName) : fc.CurrentMode == FlapsControl.Mode.Hold ? L("РУЧН.", "RĘCZ.") : L("КЛАВ.", "KLAW."));
+            PanelArt.Text(38, 627, Fit(ft.ToUpperInvariant(), 12, 136), 12, Amber, 0, 1.2f);
+            // 1.68.2: dowolny kąt co 5° (ręcznie – AUTO wyłączone)
+            int fst = 0;
+            if (Ap28Skin.Rock(new Rect(187, 625, 20, 22), "▼", false)) fst = -1;
+            if (Ap28Skin.Rock(new Rect(209, 625, 20, 22), "▲", false)) fst = 1;
+            if (fst != 0 && has)
+            {
+                double baseA = fc.CurrentMode == FlapsControl.Mode.Off ? fc.Actual : fc.Selected;
+                double na = Math.Max(0, Math.Min(fc.MaxAngle, Math.Round(baseA / 5) * 5 + 5 * fst));
+                fc.Press(na); Save();
+                Say(L("ЗАКРЫЛКИ ", "KLAPY ") + na.ToString("0", Inv) + L("° – АВТО ОТКЛ", "° – AUTO WYŁ"));
+            }
             PanelArt.Lamp(new Vector2(MoveLampX, FlapY), 14, "amber", has && fc.Moving);
             for (int i = 0; i < FlapX.Length; i++)
             {
@@ -529,7 +542,8 @@ namespace RSSBalancer
                 else { fc.SetAuto(true, "przycisk"); if (fc.CurrentMode == FlapsControl.Mode.Auto) Say(L("ЗАКРЫЛКИ: АВТО", "KLAPY: AUTO")); }
                 Save();
             }
-            PanelArt.Lamp(new Vector2(FlapAutoX + 26, FlapY), 10, "green", autoOk && fc.CurrentMode == FlapsControl.Mode.Auto);
+            PanelArt.Lamp(new Vector2(FlapAutoX + 22, FlapY), 10, "green", autoOk && fc.CurrentMode == FlapsControl.Mode.Auto);
+            if (PanelArt.RoundButton(new Vector2(FlapSetX, FlapY), 24, false, has)) flapSetOpen = !flapSetOpen;
             // --- РЕВЕРС
             bool rh = fc != null && fc.HasReverse;
             string rt = !rh ? L("НЕТ", "BRAK") :

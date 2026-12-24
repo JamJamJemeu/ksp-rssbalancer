@@ -107,9 +107,11 @@ def ap105():
     # 1.68: ЗАКРЫЛКИ (klapy) i РЕВЕРС (hamowanie śmigłami) – liczby pozycji rysuje okno (z profilu samolotu)
     b += blk(10, 596, 740, 62, None, wear='low')
     b += T(30, 611, 120, 'ЗАКРЫЛКИ', 10, 'left', gap=1.8)
-    b += '<div class="sv-status" style="position:absolute;margin:0;left:30px;top:620px;width:200px;height:28px;min-height:0;padding:0"></div>'
-    b += T(232, 611, 56, 'ДВИЖ.', 9, gap=1.2)
-    b += T(424, 611, 50, 'АВТО', 9, gap=1.2)
+    b += '<div class="sv-status" style="position:absolute;margin:0;left:30px;top:620px;width:150px;height:28px;min-height:0;padding:0"></div>'
+    b += T(186, 611, 44, 'УГОЛ', 9, gap=1.2)          # ▼▲ dowolny kąt (1.68.2)
+    b += T(232, 611, 40, 'ДВИЖ.', 9, gap=1.2)
+    b += T(385, 611, 50, 'АВТО', 9, gap=1.2)
+    b += T(438, 611, 56, 'НАСТР.', 9, gap=1.2)
     b += vsep(490, 604, 652)
     b += T(505, 611, 120, 'РЕВЕРС', 10, 'left', gap=1.8)
     b += '<div class="sv-status" style="position:absolute;margin:0;left:505px;top:620px;width:140px;height:28px;min-height:0;padding:0"></div>'

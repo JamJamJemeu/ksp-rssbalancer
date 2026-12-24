@@ -64,6 +64,9 @@ namespace RSSBalancer
         public bool HasAutoCfg { get { return cfg != null; } }
         public double[] Positions { get { return (cfg ?? ManualCfg).positions; } }
         public double Selected { get { return sel; } }
+        public double MaxAngle { get { double m = 0; foreach (ModuleControlSurface f in flaps) { float lim = f.deployAngleLimits.y > 1f ? f.deployAngleLimits.y : 1.5f * f.ctrlSurfaceRange; m = Math.Max(m, lim); } return m > 0 ? Math.Min(45, m) : 30; } }
+        public FlapsCfg Cfg { get { return cfg; } }
+        public VehicleProfile Profile { get { return prof; } }
         public double Actual { get { return actual; } }
         public bool Moving { get { return moving; } }
         public Mode CurrentMode { get { return mode; } }
