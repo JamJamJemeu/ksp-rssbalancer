@@ -32,6 +32,7 @@ namespace RSSBalancer
         public double flareH = 450, flareDeg = 1.5, flareTd = 600;  // wyrównanie wstępne od wysokości [m] na ścieżkę [°], przyziemienie za progiem [m]
         public double flareFinal = 30, tdVs = 1.5;                  // wyrównanie końcowe od [m], najmniejsze opadanie przy przyziemieniu [m/s]
         public double flareEasK = 1.15;                             // EAS w wyrównaniu = × przeciągnięcie
+        public double flareTime = 0, flareFinalTime = 0;            // 1.67.1: wyrównanie najpóźniej tyle s przed ziemią przy bieżącym opadaniu (0 = tylko wysokości)
         public double wheelBrakeV = 70;                             // hamulce kół i spadochron poniżej tej prędkości [m/s]
         public double gearH = 300;                                  // podwozie wypuszczane poniżej [m nad terenem]
         public double patSpeedK = 1.9;                              // prędkość w kręgu = × przeciągnięcie (EAS)
@@ -129,6 +130,8 @@ namespace RSSBalancer
             v.flareFinal = Num(n.GetValue("flareFinal"), v.flareFinal);
             v.tdVs = Num(n.GetValue("touchdownVs"), v.tdVs);
             v.flareEasK = Num(n.GetValue("flareEasK"), v.flareEasK);
+            v.flareTime = Num(n.GetValue("flareTime"), v.flareTime);
+            v.flareFinalTime = Num(n.GetValue("flareFinalTime"), v.flareFinalTime);
             v.wheelBrakeV = Num(n.GetValue("wheelBrakeSpeed"), v.wheelBrakeV);
             v.gearH = Num(n.GetValue("gearDownHeight"), v.gearH);
             v.patSpeedK = Num(n.GetValue("patternSpeedK"), v.patSpeedK);
@@ -318,6 +321,10 @@ namespace RSSBalancer
             e.parts = new string[0];
             e.powered = air && tw > 0.12;
             if (e.powered) ApplyPoweredDefaults(e);
+            // ustawienia programu z profilu (jak pat.alt w pliku): krąg samolotu nisko, szybowca jak Buran
+            e.node = new ConfigNode("VEHICLE");
+            e.node.AddValue("pat.alt", e.powered ? "500" : "4000");
+            e.node.AddValue("pat.bank", e.powered ? (m > 30 ? "25" : "30") : "30");
             e.estimateInfo = "szacunek: masa " + m.ToString("F2", Inv) + " t, nośność " + (Lq * 1000).ToString("F3", Inv) + " kN/kPa przy " + EstAoA.ToString("F0", Inv) +
                              "° → przeciągnięcie ≈ " + vst.ToString("F0", Inv) + " m/s EAS; silniki odrzutowe " + thr.ToString("F0", Inv) + " kN (T/W " + tw.ToString("F2", Inv) + ")" +
                              (e.powered ? " → lot z silnikiem (jak MiG-105)" : " → szybowanie (jak Buran/OK-GLI)");
@@ -329,7 +336,8 @@ namespace RSSBalancer
         /// <summary>Liczby samolotu z silnikiem – z profilu MiG-105, który przeleciał krąg (23.12.2026).</summary>
         public static void ApplyPoweredDefaults(VehicleProfile e)
         {
-            e.steepDeg = 6; e.steepAim = -300; e.hacBank = 30;
+            e.steepDeg = 3; e.steepAim = -300; e.hacBank = 30;   // 3° jak zwykła ścieżka schodzenia: MiG-105 (doskonałość ~4,5) latał 6°, ale Tu-95 na 6° przyspieszał na jałowym do 560 km/h
+            e.flareTime = 4; e.flareFinalTime = 1.5;
             e.appEas = 0; e.appEasK = 1.35; e.brakeEas = 999; e.belowPathDeg = 0;
             e.flareH = 30; e.flareDeg = 1.5; e.flareTd = 450; e.flareFinal = 8; e.tdVs = 0.8; e.flareEasK = 1.18;
             e.wheelBrakeV = Math.Round(0.75 * e.stallEas); e.gearH = 250;
@@ -388,6 +396,8 @@ namespace RSSBalancer
                 b.AppendLine("\tflareFinal = " + F(e.flareFinal));
                 b.AppendLine("\ttouchdownVs = " + F(e.tdVs));
                 b.AppendLine("\tflareEasK = " + F(e.flareEasK));
+                b.AppendLine("\tflareTime = " + F(e.flareTime) + "   // wyrównanie najpóźniej tyle s przed ziemią przy bieżącym opadaniu");
+                b.AppendLine("\tflareFinalTime = " + F(e.flareFinalTime));
                 b.AppendLine("\twheelBrakeSpeed = " + F(e.wheelBrakeV));
                 b.AppendLine("\tgearDownHeight = " + F(e.gearH));
                 b.AppendLine("\tpatternSpeedK = " + F(e.patSpeedK) + "   // prędkość w kręgu = × przeciągnięcie");

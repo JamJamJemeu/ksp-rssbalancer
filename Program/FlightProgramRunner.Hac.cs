@@ -213,6 +213,9 @@ namespace RSSBalancer
             double vh = (v - up * Vector3d.Dot(v, up)).magnitude;
 
             VehicleProfile vp = VehicleProfile.Current;
+            // 1.67.1: wyrównanie zależne od opadania – Tu-95 (szacunek profilu) zszedł na wyrównanie 30 m z 10 m/s i odbił się
+            double sink = Math.Max(0, -vessel.verticalSpeed);
+            double flH = Math.Max(vp.flareH, sink * vp.flareTime), flF = Math.Max(vp.flareFinal, sink * vp.flareFinalTime);
             if (vessel.Landed)
             {
                 if (!landedDone)
@@ -254,6 +257,21 @@ namespace RSSBalancer
                 if (vessel.srfSpeed < 3) { steerHdg = double.NaN; vessel.ActionGroups.SetGroup(KSPActionGroup.Brakes, true); StopApproach(); approachPhase = "stop"; }
                 return;
             }
+            if (landedDone)
+            {
+                // 1.67.1: odbicie po przyziemieniu („kangur”, Tu-95 24.12 03:28: po odbiciu podejście wróciło do ścieżki
+                // i automat ciągu dał pełną moc – wzleciał na 340 m i rozbił się przy kolejnych przyziemieniach).
+                // Teraz: silnik na jałowy, skrzydła poziomo, kurs osi pasa, łagodne opadanie aż koła znów dotkną.
+                if (vp.powered) { if (GetB(ap, "SpeedHoldEnabled")) Call(ap, "DisableSpeedHold"); FlightInputHandler.state.mainThrottle = 0f; }
+                if (!GetB(ap, "VertSpeedHoldEnabled")) Call(ap, "EnableVertSpeedHold");
+                SetF(ap, "VertSpeedTarget", hr > 10 ? -2.0 : -0.8);
+                SetF(ap, "RollLimit", 5.0);
+                steerHdg = CenterlineHeading(pos, up);
+                SetF(ap, "HeadingTarget", steerHdg);
+                if (approachPhase != "odbicie – siadam") FlightLogger.Event("Odbicie po przyziemieniu – silnik na jałowy, łagodne opadanie, h " + hr.ToString("F0", Inv) + " m");
+                approachPhase = "odbicie – siadam";
+                return;
+            }
 
             Vector3d relH = rel - up * Vector3d.Dot(rel, up);
             double dThr = relH.magnitude;                                         // do progu po ziemi (prosto)
@@ -263,7 +281,7 @@ namespace RSSBalancer
             // „za blisko / za progiem” tylko wysoko – lot 2026-11-20 16:19: Buran był idealnie na osi 3,6 km przed progiem
             // na 950 m, a przy d < 3 km warunek „d < 3000” przełączył go na dolot do punktu 12 km przed pasem – odbił w bok
             // i usiadł 4 km od pasa. Nisko na krótkiej prostej zostajemy na ścieżce.
-            if (!hacFinal && hr < vp.flareH) { hacFinal = true; FlightLogger.Event("Podejście (HAC): poniżej 450 m nad terenem – końcówka"); }
+            if (!hacFinal && hr < flH) { hacFinal = true; FlightLogger.Event("Podejście (HAC): poniżej 450 m nad terenem – końcówka"); }
             double easH = Math.Sqrt(2 * vessel.dynamicPressurekPa * 1000 / 1.225);
             double hacRoll = 45; bool hacBrake = false;
             bool farAway = !hacFinal;
@@ -284,9 +302,9 @@ namespace RSSBalancer
                 // wstępne na łagodną ścieżkę 1,5° z przyziemieniem ~600 m za progiem, poniżej 30 m końcowe wyrównanie.
                 // Lot 17:54: ścieżka celowała 900 m przed progiem, wyrównanie od 550 m nie zdążyło zejść – próg na 130 m
                 // przy 545 km/h, przyziemienie 2,5 km za progiem przy 427 km/h.
-                if (hr < vp.flareFinal && Math.Abs(y) < 1500 && d < 2000) { vs = -Math.Max(vp.tdVs, hr * 0.1); approachPhase = "wyrównanie końcowe"; }   // 0,8 m/s dawało ~1,8 km „pływania” nad pasem
-                else if (hr < Math.Min(20, vp.flareFinal)) { vs = -Math.Min(1.0, vp.tdVs); approachPhase = "przyziemienie"; }
-                else if (h < vp.flareH && d < 8000 && d > -3000 && Math.Abs(y) < 1500)
+                if (hr < flF && Math.Abs(y) < 1500 && d < 2000) { vs = -Math.Max(vp.tdVs, hr * 0.1); approachPhase = "wyrównanie końcowe"; }   // 0,8 m/s dawało ~1,8 km „pływania” nad pasem
+                else if (hr < Math.Min(20, flF)) { vs = -Math.Min(1.0, vp.tdVs); approachPhase = "przyziemienie"; }
+                else if (h < flH && d < 8000 && d > -3000 && Math.Abs(y) < 1500)
                 {
                     double tf = Math.Tan(vp.flareDeg * Math.PI / 180);
                     double ht = (d + vp.flareTd) * tf;
@@ -306,7 +324,7 @@ namespace RSSBalancer
             }
             // Wyrównanie nad terenem zawsze poniżej ~550 m nad gruntem – także gdy Buran nie jest nad samym pasem
             // (lot 12:29: usiadł 6 km przed progiem bez wyrównania, 385 km/h i 8 m/s opadania – wyrównanie było tylko „przy pasie”).
-            if (hr >= Math.Min(20, vp.flareFinal) && hr < vp.flareH && !approachPhase.StartsWith("wyrównanie"))
+            if (hr >= Math.Min(20, flF) && hr < flH && !approachPhase.StartsWith("wyrównanie"))
             {
                 vs = Math.Max(-25, -Math.Max(1.5, hr * 0.08));
                 approachPhase = "wyrównanie nad terenem";
@@ -319,7 +337,7 @@ namespace RSSBalancer
             // Cel: EAS ~150 m/s w dolocie, ~110 m/s na ścieżce, przy przyziemieniu zostawiamy wyrównanie.
             double easNow, vSt, aoaNow;
             StallLevel = StallCheck(out easNow, out vSt, out aoaNow);
-            if (hr >= Math.Min(20, vp.flareFinal) && approachPhase != "przyziemienie")
+            if (hr >= Math.Min(20, flF) && approachPhase != "przyziemienie")
             {
                 bool flare = approachPhase.StartsWith("wyrównanie");
                 // Buran: szybowanie przed lądowaniem 450–540 km/h (≈125–150 m/s), przyziemienie 300–320 km/h (≈86 m/s)
@@ -339,6 +357,14 @@ namespace RSSBalancer
                         SetF(ap, "SpeedTarget", easT * Math.Sqrt(1.225 / rhoA));
                         if (!GetB(ap, "SpeedHoldEnabled")) Call(ap, "EnableSpeedHold");
                     }
+                }
+                if (vp.powered && !flare && easNow > 1.1 * easT)
+                {
+                    // za szybko mimo jałowego biegu (samolot o dużej doskonałości na stromej ścieżce): płycej, prędkość
+                    // ważniejsza niż ścieżka – ścieżka i tak dogoni, gdy zwolni
+                    double k = Math.Max(0.3, 1 - 3 * (easNow / easT - 1.1));
+                    vs = Math.Max(vs, vs * k);
+                    approachPhase += " (EAS " + easNow.ToString("F0", Inv) + "/" + easT.ToString("F0", Inv) + " m/s – za szybko, płycej)";
                 }
                 if (easNow < easT - (vp.powered ? 8 : 0))
                 {
@@ -371,7 +397,7 @@ namespace RSSBalancer
                 SetF(ap, "RollLimit", rollLim);
                 // hamulec aerodynamiczny przy nadmiarze prędkości
                 // hamulec (rozchylony ster kierunku w Buranie) trzyma prędkość na stromej ścieżce
-                bool wantBrakes = farAway ? hacBrake : easNow > vp.brakeEas || (flare && easNow > 1.25 * vSt && hr > 15);
+                bool wantBrakes = farAway ? hacBrake : easNow > vp.brakeEas || (flare && easNow > 1.25 * vSt && hr > 15) || (vp.powered && !flare && easNow > 1.15 * easT);
                 if (wantBrakes != brakesOut) { brakesOut = wantBrakes; vessel.ActionGroups.SetGroup(KSPActionGroup.Brakes, wantBrakes); }
             }
             vs = Math.Max(-250, Math.Min(0, vs));

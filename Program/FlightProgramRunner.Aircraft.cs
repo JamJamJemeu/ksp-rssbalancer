@@ -202,7 +202,7 @@ namespace RSSBalancer
             abOn = false; Afterburner(true, patJoin ? "dołączenie do kręgu" : "start i wznoszenie");
             UnfoldWings();
             FlightLogger.Event("Krąg: promień zakrętu " + (patR / 1000).ToString("F1", Inv) + " km (przechylenie " + PatBank.ToString("F0", Inv) + "°, TAS ~" + tasP.ToString("F0", Inv) +
-                " m/s), szerokość " + (W / 1000).ToString("F1", Inv) + " km, 4. zakręt kończy się " + ((Xb - patR) / 1000).ToString("F1", Inv) + " km przed progiem, ścieżka 19° od " + (patDInt / 1000).ToString("F1", Inv) + " km");
+                " m/s), szerokość " + (W / 1000).ToString("F1", Inv) + " km, 4. zakręt kończy się " + ((Xb - patR) / 1000).ToString("F1", Inv) + " km przed progiem, ścieżka " + SteepPathDeg.ToString("0.#", Inv) + "° od " + (patDInt / 1000).ToString("F1", Inv) + " km");
             patWp = 0; patAirborne = false; patGearUp = false; patFinal = false; airUT = -1; rotTarget = double.NaN; lastPitch = double.NaN; groundPitch = double.NaN;
             if (patJoin)
             {
@@ -376,7 +376,7 @@ namespace RSSBalancer
             {
                 double trk = HeadingOf(vessel.srf_velocity, up, north, east);
                 if (Math.Abs(((trk - rwyHeading) + 540) % 360 - 180) < 12)
-                { patFinal = true; FlightLogger.Event("Krąg: na prostej do lądowania " + (-x / 1000).ToString("F1", Inv) + " km przed progiem, z boku " + e.ToString("F0", Inv) + " m – lot poziomy z silnikami do ścieżki 19°"); }
+                { patFinal = true; FlightLogger.Event("Krąg: na prostej do lądowania " + (-x / 1000).ToString("F1", Inv) + " km przed progiem, z boku " + e.ToString("F0", Inv) + " m – lot poziomy z silnikami do ścieżki " + SteepPathDeg.ToString("0.#", Inv) + "°"); }
             }
         }
 
@@ -399,7 +399,7 @@ namespace RSSBalancer
             SetF(ap, "HeadingTarget", CenterlineHeading(pos, up));
             SetF(ap, "VertSpeedTarget", Math.Max(-10, Math.Min(10, 0.05 * (PatAlt - h))));
             SetF(ap, "RollLimit", 20.0);
-            patternPhase = "prosta z silnikami: d " + (d / 1000).ToString("F1", Inv) + " km, h " + h.ToString("F0", Inv) + " m, ścieżka 19° na " + Math.Max(0, ht).ToString("F0", Inv) + " m, EAS " + easNow.ToString("F0", Inv) + " m/s";
+            patternPhase = "prosta z silnikami: d " + (d / 1000).ToString("F1", Inv) + " km, h " + h.ToString("F0", Inv) + " m, ścieżka " + SteepPathDeg.ToString("0.#", Inv) + "° na " + Math.Max(0, ht).ToString("F0", Inv) + " m, EAS " + easNow.ToString("F0", Inv) + " m/s";
             if (Planetarium.GetUniversalTime() > nextALog) { nextALog = Planetarium.GetUniversalTime() + 5; FlightLogger.Event("Krąg: " + patternPhase); }
             // pochylanie na ścieżkę zaczynamy ~350 m wcześniej – zejście z lotu poziomego do −19° trwa kilkanaście sekund
             // (lot 2026-11-22 02:18: skok zadanej prędkości pionowej z 0 na −52 m/s → gwałtowne pchnięcie, α 25°, korkociąg)
