@@ -49,13 +49,17 @@ namespace RSSBalancer
         /// <summary>Najbliższy inny wczytany statek ze sterowaniem (np. odczepiony MiG-105) – do przełączenia.</summary>
         public static Vessel NearestOther(Vessel v, double maxM)
         {
-            Vessel best = null; double bd = maxM;
+            // najpierw statek odczepiony od tego samolotu (te same części z jednego startu – missionID), potem najbliższy inny
+            uint mid = v.rootPart != null ? v.rootPart.missionID : 0;
+            Vessel best = null; double bd = maxM; bool bestSame = false;
             foreach (Vessel o in FlightGlobals.VesselsLoaded)
             {
                 if (o == null || o == v || o.vesselType == VesselType.Debris || o.vesselType == VesselType.EVA || o.vesselType == VesselType.Flag) continue;
                 if (!o.IsControllable) continue;
                 double d = Vector3d.Distance(o.CoMD, v.CoMD);
-                if (d < bd) { bd = d; best = o; }
+                if (d > maxM) continue;
+                bool same = mid != 0 && o.parts.Exists(p => p.missionID == mid);
+                if ((same && !bestSame) || (same == bestSame && d < bd)) { bd = d; best = o; bestSame = same; }
             }
             return best;
         }
