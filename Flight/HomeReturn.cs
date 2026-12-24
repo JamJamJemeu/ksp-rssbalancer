@@ -25,7 +25,43 @@ namespace RSSBalancer
             public double cruiseAgl, orbitAgl, radius, bank, cruiseEas, orbitEas;
             public string phase = ""; public bool orbiting; public float nextLog;
             public Dictionary<string, double> saved = new Dictionary<string, double>();
+            public VesselRanges.Situation oldFlying;
         }
+
+        public const float HomeRange = 100000f;   // [m] – zasięg wczytania samolotu wracającego (jak PhysicsRangeExtender, tylko dla niego)
+
+        /// <summary>1.69: samolot wracający zostaje wczytany i „w fizyce” do 100 km od statku gracza – inaczej po odlocie MiG-a
+        /// gra go rozładuje (w atmosferze zwykle niszczy) i MechJeb przestanie nim sterować.</summary>
+        private static void Ranges(Job j, bool on)
+        {
+            try
+            {
+                if (on)
+                {
+                    j.oldFlying = j.v.vesselRanges.flying;
+                    j.v.vesselRanges.flying = new VesselRanges.Situation(HomeRange - 5000f, HomeRange, HomeRange + 2000f, HomeRange - 6000f);
+                }
+                else if (j.oldFlying != null && j.v != null) j.v.vesselRanges.flying = j.oldFlying;
+            }
+            catch (Exception e) { Debug.Log("[RSSBalancer] ДОМОЙ zasięg: " + e.Message); }
+        }
+
+        /// <summary>Najbliższy inny wczytany statek ze sterowaniem (np. odczepiony MiG-105) – do przełączenia.</summary>
+        public static Vessel NearestOther(Vessel v, double maxM)
+        {
+            Vessel best = null; double bd = maxM;
+            foreach (Vessel o in FlightGlobals.VesselsLoaded)
+            {
+                if (o == null || o == v || o.vesselType == VesselType.Debris || o.vesselType == VesselType.EVA || o.vesselType == VesselType.Flag) continue;
+                if (!o.IsControllable) continue;
+                double d = Vector3d.Distance(o.CoMD, v.CoMD);
+                if (d < bd) { bd = d; best = o; }
+            }
+            return best;
+        }
+
+        /// <summary>Statek, który wraca (dla przycisku w oknie innego statku – przełączenie z powrotem).</summary>
+        public Vessel FirstVessel { get { return jobs.Count > 0 ? jobs[0].v : null; } }
         private readonly List<Job> jobs = new List<Job>();
 
         private void Awake() { Instance = this; }
@@ -73,6 +109,7 @@ namespace RSSBalancer
             FlightProgramRunner.Call(ap, "EnableHeadingHold");
             FlightProgramRunner.Call(ap, "EnableSpeedHold");
             jobs.Add(j);
+            Ranges(j, true);
             Step(j);
             FlightLogger.Event("ДОМОЙ: " + v.vesselName + " → " + a.name + ", " + (Dist(j) / 1000).ToString("0", Inv) + " km, przelot " + j.cruiseAgl.ToString("0", Inv) +
                                " m, krążenie " + j.orbitAgl.ToString("0", Inv) + " m nad pasem, promień " + (j.radius / 1000).ToString("0.0", Inv) + " km, " + (j.orbitEas * 3.6).ToString("0", Inv) + " km/h");
@@ -89,6 +126,7 @@ namespace RSSBalancer
         private void Release(Job j, string why, bool disableHolds)
         {
             jobs.Remove(j);
+            Ranges(j, false);
             try
             {
                 if (disableHolds && j.ap != null)

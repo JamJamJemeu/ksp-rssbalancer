@@ -390,16 +390,35 @@ namespace RSSBalancer
             // 1.69: ДОМОЙ – powrót na wybrane lotnisko i krążenie, także po przełączeniu na inny statek
             HomeReturn hr = HomeReturn.Instance;
             bool homeOn = hr != null && hr.Active(v);
-            PanelArt.Lamp(new Vector2(ProgX[3], 244), 14, "amber", homeOn);
-            if (PanelArt.RoundButton(new Vector2(ProgX[3], ProgY), 32, false, hr != null && !landed))
+            Vessel homeOther = hr != null && !homeOn ? hr.FirstVessel : null;      // inny statek wraca (siedzimy w MiG-u)
+            PanelArt.Lamp(new Vector2(ProgX[3], 244), 14, "amber", homeOn || homeOther != null);
+            if (PanelArt.RoundButton(new Vector2(ProgX[3], ProgY), 32, false, hr != null && (!landed || homeOther != null)))
             {
                 if (homeOn) { hr.Stop(v, "przycisk ДОМОЙ"); Say(L("ДОМОЙ ОТКЛ", "POWRÓT WYŁ")); }
+                else if (homeOther != null)
+                {
+                    // z innego statku: przełączenie na wracający samolot (klawisze [ ] też działają)
+                    if (homeOther.loaded) { FlightGlobals.ForceSetActiveVessel(homeOther); Say(L("ПЕРЕКЛЮЧЕНИЕ: ", "PRZEŁĄCZENIE: ") + homeOther.vesselName); }
+                    else Say(L("САМОЛЁТ ВНЕ ЗОНЫ", "SAMOLOT POZA ZASIĘGIEM"));
+                }
                 else
                 {
                     if (run != null && (run.Active || run.AircraftProgramFlying)) run.Stop();
                     ApOff(false); stab = kurs = vys = skor = vert = false;
                     string e = hr.Begin(v, Airports.Selected);
-                    Say(e.Length == 0 ? L("ДОМОЙ: ", "POWRÓT: ") + Airports.Selected.name + L(" – МОЖНО ПЕРЕКЛЮЧИТЬСЯ", " – MOŻESZ SIĘ PRZEŁĄCZYĆ") : e);
+                    if (e.Length > 0) Say(e);
+                    else
+                    {
+                        // 1.69: od razu na najbliższy inny statek (odczepiony MiG-105) – w atmosferze gra nie pozwala przez mapę
+                        Vessel other = HomeReturn.NearestOther(v, 5000);
+                        if (other != null)
+                        {
+                            FlightLogger.Event("ДОМОЙ: przełączenie na " + other.vesselName + " (" + (Vector3d.Distance(other.CoMD, v.CoMD)).ToString("0", Inv) + " m)");
+                            FlightGlobals.ForceSetActiveVessel(other);
+                            ScreenMessages.PostScreenMessage(v.vesselName + L(" ЛЕТИТ ДОМОЙ – ТЫ В ", " WRACA NA LOTNISKO – JESTEŚ W ") + other.vesselName, 6f, ScreenMessageStyle.UPPER_CENTER, Color.green);
+                        }
+                        else Say(L("ДОМОЙ: ", "POWRÓT: ") + Airports.Selected.name);
+                    }
                 }
             }
             if (PanelArt.RoundButton(new Vector2(715, ProgY), 34, true)) AllOff();
