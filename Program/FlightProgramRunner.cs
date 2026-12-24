@@ -165,7 +165,7 @@ namespace RSSBalancer
                     FlightLogger.Event("Program lotu: samolot „" + VehicleProfile.Current.name + "”" + (VehicleProfile.Current.file.Length > 0 ? " (" + VehicleProfile.Current.file + ")" : "") +
                                        (VehicleProfile.Current.estimateInfo.Length > 0 ? " – " + VehicleProfile.Current.estimateInfo : ""));
                 }
-                else VehicleProfile.Current = VehicleProfile.Find(vn, out vf);
+                else { VehicleProfile.Current = VehicleProfile.Find(vn, out vf); if (VehicleProfile.Current.baseEstimate) VehicleProfile.Current = VehicleProfile.Resolve(VehicleProfile.Current, vessel); }
                 if (!vf) { LastMessage = "Brak profilu statku „" + vn.Trim() + "” w PluginData/Vehicles – używam Burana."; FlightLogger.Event("Program lotu: " + LastMessage); }
                 else if (!string.IsNullOrEmpty(vn)) FlightLogger.Event("Program lotu: profil statku „" + VehicleProfile.Current.name + "” (" + VehicleProfile.Current.file + ")");
             }

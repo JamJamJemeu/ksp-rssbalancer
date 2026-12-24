@@ -15,6 +15,8 @@ namespace RSSBalancer
         public bool AircraftProgramFlying { get { return patternOn || approachOn; } }
         public bool PatternOn { get { return patternOn; } }
         public bool ApproachOn { get { return approachOn; } }
+        /// <summary>1.68 (klapy): na prostej do lądowania – podejście programu albo krąg po ostatnim zakręcie.</summary>
+        public bool FinalApproach { get { return (approachOn && !landedDone) || (patternOn && patFinal); } }
 
         /// <summary>Autopilot samolotowy MechJeba na statku (null, gdy statek nie ma MechJeba).</summary>
         public static object AirplaneOf(Vessel v)

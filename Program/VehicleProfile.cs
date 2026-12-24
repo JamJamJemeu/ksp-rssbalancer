@@ -49,6 +49,9 @@ namespace RSSBalancer
         public string craft = "";                                   // 1.67: autorozpoznanie – dokładna nazwa statku (pierwszeństwo przed częściami)
         public ConfigNode node;                                     // węzeł z pliku – klucze z kropką (pat.alt, pat.bank…) idą do ustawień programu
         public string estimateInfo = "";                            // profil szacunkowy: skąd liczby
+        public FlapsCfg flaps;                                      // 1.68: węzeł FLAPS – klapy w АП-105 (null = autopilot nie rusza klap)
+        public ReverseCfg reverse;                                  // 1.68: węzeł REVERSE – hamowanie śmigłami/odwracaczem ciągu
+        public bool baseEstimate;                                   // 1.68: „base = szacunek” – brakujące klucze z szacunku samolotu, nie z Burana
 
         public static readonly VehicleProfile Default = new VehicleProfile();
         public static readonly List<VehicleProfile> List = new List<VehicleProfile>();
@@ -107,6 +110,14 @@ namespace RSSBalancer
         {
             VehicleProfile v = new VehicleProfile { file = file, node = n };
             v.name = n.GetValue("name") ?? Path.GetFileNameWithoutExtension(file);
+            string bs = n.GetValue("base"); if (bs != null) { int cb = bs.IndexOf("//"); bs = (cb >= 0 ? bs.Substring(0, cb) : bs).Trim().ToLowerInvariant(); }
+            v.baseEstimate = bs == "szacunek" || bs == "estimate" || bs == "auto";
+            return Apply(n, v);
+        }
+
+        /// <summary>Klucze węzła VEHICLE na profil (te, których brak – zostają).</summary>
+        private static VehicleProfile Apply(ConfigNode n, VehicleProfile v)
+        {
             string cr = n.GetValue("craft"); if (cr != null) { int c1 = cr.IndexOf("//"); v.craft = (c1 >= 0 ? cr.Substring(0, c1) : cr).Trim(); }
             string pp = n.GetValue("parts");
             if (pp != null) { int c0 = pp.IndexOf("//"); if (c0 >= 0) pp = pp.Substring(0, c0); v.parts = pp.Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries); }
@@ -148,7 +159,66 @@ namespace RSSBalancer
             v.climbMax = Num(n.GetValue("climbMax"), v.climbMax);
             v.thrustLineFix = Flag(n.GetValue("thrustLineFix"), v.thrustLineFix);
             string fa = n.GetValue("foldAnim"); if (fa != null) { int c = fa.IndexOf("//"); v.foldAnim = (c >= 0 ? fa.Substring(0, c) : fa).Trim(); }
+            ConfigNode fn = n.GetNode("FLAPS"); if (fn != null) v.flaps = ParseFlaps(fn);
+            ConfigNode rn = n.GetNode("REVERSE"); if (rn != null) v.reverse = ParseReverse(rn);
             return v;
+        }
+
+        private static string Str(string s) { if (s == null) return null; int c = s.IndexOf("//"); return (c >= 0 ? s.Substring(0, c) : s).Trim(); }
+
+        private static FlapsCfg ParseFlaps(ConfigNode n)
+        {
+            FlapsCfg f = new FlapsCfg();
+            string ps = Str(n.GetValue("positions"));
+            if (ps != null)
+            {
+                var l = new List<double>();
+                foreach (string w in ps.Split(new[] { ' ', ',', ';', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                { double a; if (double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out a)) l.Add(a); }
+                if (l.Count > 0) { l.Sort(); if (l.Count > 3) l.RemoveRange(3, l.Count - 3); f.positions = l.ToArray(); }
+            }
+            f.refMass = Num(n.GetValue("refMass"), f.refMass);
+            f.takeoff = Num(n.GetValue("takeoff"), f.takeoff);
+            f.retractSpeed = Num(n.GetValue("retractSpeed"), f.retractSpeed);
+            f.retractHeight = Num(n.GetValue("retractHeight"), f.retractHeight);
+            f.app1 = Num(n.GetValue("approach1"), f.app1);
+            f.app1Speed = Num(n.GetValue("approach1Speed"), f.app1Speed);
+            f.app2 = Num(n.GetValue("approach2"), f.app2);
+            f.app2Speed = Num(n.GetValue("approach2Speed"), f.app2Speed);
+            f.hyst = Num(n.GetValue("hysteresis"), f.hyst);
+            f.touchdownTime = Num(n.GetValue("touchdownTime"), f.touchdownTime);
+            f.taxiSpeed = Num(n.GetValue("taxiSpeed"), f.taxiSpeed);
+            f.rate = Num(n.GetValue("rate"), f.rate);
+            f.gaThrottle = Num(n.GetValue("goAroundThrottle"), f.gaThrottle);
+            f.gaVs = Num(n.GetValue("goAroundVs"), f.gaVs);
+            f.gaTime = Num(n.GetValue("goAroundTime"), f.gaTime);
+            foreach (string ls in n.GetValues("limit"))
+            {
+                string[] w = (Str(ls) ?? "").Split(new[] { ' ', ',', ';', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                double a, b, c;
+                if (w.Length == 3 && double.TryParse(w[0], NumberStyles.Float, CultureInfo.InvariantCulture, out a) &&
+                    double.TryParse(w[1], NumberStyles.Float, CultureInfo.InvariantCulture, out b) && double.TryParse(w[2], NumberStyles.Float, CultureInfo.InvariantCulture, out c))
+                    f.limits.Add(new[] { a, b, c });
+                else Debug.Log("[RSSBalancer] FLAPS limit: zła linia „" + ls + "” (kąt prędkość na_kąt)");
+            }
+            f.limits.Sort((x, y) => y[0].CompareTo(x[0]));                // od największego kąta
+            if (n.HasValue("trim")) { double[] tx = null, ty = null; Table(n, "trim", ref tx, ref ty); f.trimX = tx; f.trimY = ty; }
+            f.trimWash = Num(n.GetValue("trimWashout"), f.trimWash);
+            f.trimMax = Num(n.GetValue("trimMax"), f.trimMax);
+            f.asymDeg = Num(n.GetValue("asymmetry"), f.asymDeg);
+            f.rollStop = Num(n.GetValue("rollStop"), f.rollStop);
+            f.rollCtrl = Num(n.GetValue("rollControlStop"), f.rollCtrl);
+            return f;
+        }
+
+        private static ReverseCfg ParseReverse(ConfigNode n)
+        {
+            ReverseCfg r = new ReverseCfg();
+            r.anim = Str(n.GetValue("animationName")) ?? "";
+            r.offSpeed = Num(n.GetValue("offSpeed"), r.offSpeed);
+            r.throttle = Math.Max(0, Math.Min(1, Num(n.GetValue("throttle"), r.throttle)));
+            r.auto = Flag(n.GetValue("auto"), r.auto);
+            return r.anim.Length > 0 ? r : null;
         }
 
         public static void Reload()
@@ -160,7 +230,7 @@ namespace RSSBalancer
             if (curName != null && Current.file.Length > 0)
             {
                 VehicleProfile nv = List.Find(x => string.Equals(x.name, curName, StringComparison.OrdinalIgnoreCase));
-                if (nv != null) Current = nv;
+                if (nv != null) Current = nv.baseEstimate ? Merged(nv, FlightGlobals.ActiveVessel) : nv;
             }
             sig = Signature();
         }
@@ -253,13 +323,36 @@ namespace RSSBalancer
         /// <summary>Profil dla statku: wybrany ręcznie, albo rozpoznany po częściach, albo szacunek z danych samolotu.</summary>
         public static VehicleProfile ForVessel(Vessel v)
         {
-            if (Selected != null) return Selected;
-            VehicleProfile d = Detect(v);
-            if (d != null) return d;
+            VehicleProfile d = Selected ?? Detect(v);
+            if (d != null) return d.baseEstimate ? Merged(d, v) : d;
             if (v == null) return Default;
             if (estCache == null || estVessel != v || estParts != v.parts.Count || Time.realtimeSinceStartup - estT > 10f)
             { estCache = Estimate(v); estVessel = v; estParts = v.parts.Count; estT = Time.realtimeSinceStartup; }
             return estCache;
+        }
+
+        private static VehicleProfile mergeCache, mergeSrc; private static Vessel mergeVessel; private static int mergeParts; private static float mergeT;
+
+        /// <summary>1.68: profil z pliku z „base = szacunek”: najpierw szacunek z danych samolotu (jak bez pliku), na to klucze
+        /// z pliku (FLAPS, REVERSE, pat.alt…). Ta sama nazwa i plik – wybór w oknie i przeładowanie działają jak zwykle.</summary>
+        public static VehicleProfile Resolve(VehicleProfile src, Vessel v) { return src != null && src.baseEstimate ? Merged(src, v) : src; }
+
+        private static VehicleProfile Merged(VehicleProfile src, Vessel v)
+        {
+            if (v == null) return src;
+            if (mergeCache != null && mergeSrc == src && mergeVessel == v && mergeParts == v.parts.Count && Time.realtimeSinceStartup - mergeT < 10f) return mergeCache;
+            VehicleProfile e = Estimate(v);
+            ConfigNode en = e.node;
+            Apply(src.node, e);
+            e.name = src.name; e.file = src.file; e.parts = src.parts; e.craft = src.craft; e.baseEstimate = true;
+            e.flaps = src.flaps; e.reverse = src.reverse;               // te same obiekty – klapy nie zaczynają od nowa co 10 s
+            ConfigNode nn = en != null ? en.CreateCopy() : new ConfigNode("VEHICLE");
+            foreach (ConfigNode.Value cv in src.node.values) { nn.RemoveValues(cv.name); }
+            foreach (ConfigNode.Value cv in src.node.values) nn.AddValue(cv.name, cv.value);
+            e.node = nn;
+            e.estimateInfo = "plik " + src.file + " + " + e.estimateInfo;
+            mergeCache = e; mergeSrc = src; mergeVessel = v; mergeParts = v.parts.Count; mergeT = Time.realtimeSinceStartup;
+            return e;
         }
 
         public const double EstAoA = 12;                            // kąt natarcia „przeciągnięcia” w szacunku [°] (MiG-105: 48 m/s – zgodne z lotem)

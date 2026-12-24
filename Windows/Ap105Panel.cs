@@ -20,7 +20,7 @@ namespace RSSBalancer
     public class Ap105Panel : MonoBehaviour
     {
         private const int WindowId = 0x52415035;
-        private const float W = 760f, H = 664f;
+        private const float W = 760f, H = 734f;
         private static readonly WindowPrefs P = new WindowPrefs("Autopilot АП-105 (MiG-105)", "ap105.cfg", new Rect(160, 60, W, H), false);
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -74,6 +74,7 @@ namespace RSSBalancer
             int b; if (int.TryParse(P.Get("bank"), out b)) bankSel = Mathf.Clamp(b, 0, Banks.Length - 1);
             float sc; if (float.TryParse(P.Get("scale"), NumberStyles.Float, Inv, out sc)) scale = Mathf.Clamp(sc, MinScale, MaxScale);
             string lg = P.Get("lang"); if (lg == "pl" || lg == "ru") lang = lg;
+            string fa = P.Get("flapsAuto"); if (fa != null) FlapsControl.AutoPref = fa.Trim() != "false";
             Save(false);
         }
 
@@ -83,6 +84,7 @@ namespace RSSBalancer
             P.Set("autoShowParts", autoShowParts); P.Set("bank", bankSel.ToString(Inv)); P.Set("lang", lang);
             P.Set("vehicle", vehSel);
             P.Set("scale", scale.ToString("F3", Inv));
+            P.Set("flapsAuto", FlapsControl.AutoPref ? "true" : "false");
             if (write) P.Save();
         }
 
@@ -283,6 +285,9 @@ namespace RSSBalancer
             else if (Airports.Selected == null) { Say(L("ВЫБЕРИ АЭРОДРОМ", "WYBIERZ LOTNISKO")); return; }
             string r = run.BeginFile(file);
             Say(r.Length == 0 ? what : L("ОШИБКА: ", "BŁĄD: ") + r);
+            // 1.68: program z profilem, który ma klapy – klapy AUTO (ręczny wybór wyłącza je do ponownego włączenia)
+            FlapsControl fc = FlapsControl.Instance;
+            if (r.Length == 0 && fc != null && fc.HasFlaps && fc.HasAutoCfg && fc.CurrentMode != FlapsControl.Mode.Auto) { fc.SetAuto(true, "start programu"); Save(); }
         }
 
         private void AllOff()
@@ -412,8 +417,11 @@ namespace RSSBalancer
                 l2 = Time.realtimeSinceStartup - msgT < 8 && msg.Length > 0 ? msg :
                      L("V ", "V ") + ias.ToString("0", Inv) + L(" КМ/Ч  H ", " KM/H  H ") + alt.ToString("0", Inv) + L(" М  VY ", " M  VY ") + vs.ToString("+0.0;-0.0", Inv) + L(" М/С  ТЯГА ", " M/S  CIĄG ") + ThrustPct(v).ToString("0", Inv) + "%";
             }
-            PanelArt.Status(new Rect(30, 605, 700, 44), Fit(l1.ToUpperInvariant(), 13, 680), Fit((l2 ?? "").ToUpperInvariant(), 13, 680));
+            FlapsControl fcw = FlapsControl.Instance;
+            if (fcw != null && fcw.Warning.Length > 0 && !(Time.realtimeSinceStartup - msgT < 8 && msg.Length > 0)) l2 = fcw.Warning;
+            PanelArt.Status(new Rect(30, 675, 700, 44), Fit(l1.ToUpperInvariant(), 13, 680), Fit((l2 ?? "").ToUpperInvariant(), 13, 680));
             Selectors(v, prog);
+            Flaps(v);
             Rect grip = new Rect(W - 24, H - 24, 20, 20);
             if (SovietSkin.Grip != null) GUI.DrawTexture(grip, SovietSkin.Grip);
             if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && grip.Contains(Event.current.mousePosition))
@@ -485,6 +493,66 @@ namespace RSSBalancer
             }
             if (PanelArt.RoundButton(new Vector2(728, 568), 20, false, !prog && al.Count > 0))
             { Airports.Select(al[0]); Say(L("БЛИЖАЙШИЙ: ", "NAJBLIŻSZE: ") + al[0].name); }
+        }
+
+        // współrzędne bloku ЗАКРЫЛКИ / РЕВЕРС – jak w bake_ap105.py
+        private static readonly float[] FlapX = { 310, 352, 394 };
+        private const float FlapY = 636, FlapAutoX = 449, MoveLampX = 260, RevX = 680, RevLampX = 714;
+
+        /// <summary>1.68: klapy 0/15/30 (z profilu) + AUTO, wskaźnik faktycznego wychylenia i lampka ruchu; rewers z blokadą w powietrzu.</summary>
+        private void Flaps(Vessel v)
+        {
+            FlapsControl fc = FlapsControl.Instance;
+            bool has = fc != null && fc.HasFlaps;
+            double[] pos = fc != null ? fc.Positions : new double[] { 0, 15, 30 };
+            Color dimC = new Color(0.75f, 0.78f, 0.72f, 0.9f);
+            string ft = !has ? L("НЕТ ЗАКРЫЛКОВ", "BRAK KLAP")
+                      : fc.Actual.ToString("0.0", Inv) + "°/" + fc.Selected.ToString("0", Inv) + "°  " +
+                        (fc.CurrentMode == FlapsControl.Mode.Auto ? L("АВТО ", "AUTO ") + Faza(fc.PhaseName) : fc.CurrentMode == FlapsControl.Mode.Hold ? L("РУЧН.", "RĘCZNIE") : L("КЛАВИША", "KLAWISZ"));
+            PanelArt.Text(38, 627, Fit(ft.ToUpperInvariant(), 12, 186), 12, Amber, 0, 1.2f);
+            PanelArt.Lamp(new Vector2(MoveLampX, FlapY), 14, "amber", has && fc.Moving);
+            for (int i = 0; i < FlapX.Length; i++)
+            {
+                bool ok = has && i < pos.Length;
+                if (i < pos.Length)
+                {
+                    bool on = has && fc.CurrentMode != FlapsControl.Mode.Off && Math.Abs(fc.Selected - pos[i]) < 0.5;
+                    string t = pos[i].ToString("0", Inv);
+                    PanelArt.Text(FlapX[i] - PanelArt.TextWidth(t, 10, 1.2f) / 2, 612, t, 10, on ? Amber : dimC, 0, 1.2f);
+                }
+                if (PanelArt.RoundButton(new Vector2(FlapX[i], FlapY), 24, false, ok)) { fc.Press(pos[i]); Save(); Say(L("ЗАКРЫЛКИ ", "KLAPY ") + pos[i].ToString("0", Inv) + L("° – АВТО ОТКЛ", "° – AUTO WYŁ")); }
+            }
+            bool autoOk = has && fc.HasAutoCfg;
+            if (PanelArt.RoundButton(new Vector2(FlapAutoX, FlapY), 24, false, autoOk))
+            {
+                if (fc.CurrentMode == FlapsControl.Mode.Auto) { fc.SetAuto(false); Say(L("ЗАКРЫЛКИ: АВТО ОТКЛ", "KLAPY: AUTO WYŁ")); }
+                else { fc.SetAuto(true, "przycisk"); if (fc.CurrentMode == FlapsControl.Mode.Auto) Say(L("ЗАКРЫЛКИ: АВТО", "KLAPY: AUTO")); }
+                Save();
+            }
+            PanelArt.Lamp(new Vector2(FlapAutoX + 26, FlapY), 10, "green", autoOk && fc.CurrentMode == FlapsControl.Mode.Auto);
+            // --- РЕВЕРС
+            bool rh = fc != null && fc.HasReverse;
+            string rt = !rh ? L("НЕТ", "BRAK") :
+                        fc.ReverseState == FlapsControl.Rev.Engage ? L("ВКЛЮЧЕНИЕ", "WŁĄCZANIE") :
+                        fc.ReverseState == FlapsControl.Rev.Active ? L("ТОРМОЖЕНИЕ", "HAMOWANIE") :
+                        fc.ReverseState == FlapsControl.Rev.Release ? L("ВЫКЛЮЧЕНИЕ", "WYŁĄCZANIE") :
+                        !v.Landed ? L("БЛОК В ВОЗДУХЕ", "BLOKADA W LOCIE") : fc.ReverseOut ? L("ВКЛ (ВРУЧН.)", "WŁ (RĘCZNIE)") : L("ОТКЛ", "WYŁ");
+            PanelArt.Text(513, 627, Fit(rt, 12, 126), 12, Amber, 0, 1.2f);
+            if (PanelArt.RoundButton(new Vector2(RevX, FlapY), 24, false, rh)) fc.ReversePress();
+            PanelArt.Lamp(new Vector2(RevLampX, FlapY), 12, "amber", rh && (fc.ReverseOut || fc.ReverseState != FlapsControl.Rev.Idle));
+        }
+
+        private string Faza(string ph)
+        {
+            switch (ph)
+            {
+                case "ZIEMIA": return L("ВЗЛЁТ", "START");
+                case "WZNOSZENIE": return L("НАБОР", "WZNOSZENIE");
+                case "PRZELOT": return L("ПОЛЁТ", "PRZELOT");
+                case "PODEJŚCIE": return L("ЗАХОД", "PODEJŚCIE");
+                case "DOBIEG": return L("ПРОБЕГ", "DOBIEG");
+            }
+            return ph;
         }
 
         private static string Fit(string s, float size, float w)

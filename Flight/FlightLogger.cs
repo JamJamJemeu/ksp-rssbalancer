@@ -289,6 +289,7 @@ namespace RSSBalancer
                 h.Append(p).Append("pracuje [szt.];").Append(p).Append("ciąg [kN];").Append(p).Append("przepustnica [%];")
                  .Append(p).Append("ISP [s];").Append(p).Append("paliwo [t];").Append(p).Append("pozostały czas [s];");
             }
+            h.Append("klapy zadane [°];klapy faktyczne [°];klapy faza;klapy tryb;ster wysokości [°];korekta wyważenia;rewers;");
             h.Append("najgorętsza część;temp. [% limitu];2. część;temp. [%];3. część;temp. [%];zdarzenia");
             writer.WriteLine(h.ToString());
         }
@@ -392,6 +393,16 @@ namespace RSSBalancer
 
                 // grupy silników
                 foreach (EngineGroup g in groups) GroupColumns(sb, g, v);
+
+                // 1.68: klapy АП-105 (puste, gdy statek nie ma klap ani rewersu)
+                FlapsControl fc = FlapsControl.Instance;
+                if (fc != null && (fc.HasFlaps || fc.HasReverse))
+                {
+                    Col(sb, fc.HasFlaps ? N(fc.Selected, 1) : ""); Col(sb, fc.HasFlaps ? N(fc.Actual, 1) : "");
+                    Col(sb, fc.PhaseName); Col(sb, fc.ModeLabel); Col(sb, N(fc.ElevatorDeg, 1)); Col(sb, N(fc.TrimFF, 3));
+                    Col(sb, fc.HasReverse ? fc.ReverseState + (fc.ReverseOut ? "/wsteczny" : "") : "");
+                }
+                else for (int i = 0; i < 7; i++) Col(sb, "");
 
                 // najgorętsze części
                 List<KeyValuePair<double, Part>> hot = new List<KeyValuePair<double, Part>>();
