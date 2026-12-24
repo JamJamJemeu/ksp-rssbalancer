@@ -171,6 +171,31 @@ namespace RSSBalancer
                     if (ag != null && rcfg != null && ag.animationName == rcfg.anim) revs.Add(ag);
                 }
             }
+            // 1.68.2: samolot z podwieszonym statkiem (Tu-95KM + MiG-105): tylko klapy części z profilu (parts = Tu95), klapy
+            // MiG-a zostają jego – wcześniej liczyły się do średniej i do ruchu (11:36: 28° na pasie zamiast 15°)
+            if (prof != null && prof.parts != null && prof.parts.Length > 0 && flaps.Count > 0)
+            {
+                var keep = new List<int>();
+                for (int i = 0; i < flaps.Count; i++) if (OwnPart(flaps[i].part)) keep.Add(i);
+                if (keep.Count > 0 && keep.Count < flaps.Count)
+                {
+                    FlightLogger.Event("АП-105: klapy innych części pominięte (" + (flaps.Count - keep.Count) + " mod.) – sterowane tylko części profilu „" + prof.name + "”");
+                    var f2 = new List<ModuleControlSurface>(); var r2 = new List<float>(); var a2 = new List<float>(); var d2 = new List<bool>();
+                    foreach (int i in keep) { f2.Add(flaps[i]); r2.Add(restore[i]); a2.Add(lastAngle[i]); d2.Add(lastDeploy[i]); }
+                    flaps.Clear(); flaps.AddRange(f2); restore.Clear(); restore.AddRange(r2); lastAngle.Clear(); lastAngle.AddRange(a2); lastDeploy.Clear(); lastDeploy.AddRange(d2);
+                }
+                var e2 = new List<ModuleControlSurface>();
+                foreach (ModuleControlSurface e in elevs) if (OwnPart(e.part)) e2.Add(e);
+                if (e2.Count > 0 && e2.Count < elevs.Count) { elevs.Clear(); elevs.AddRange(e2); sxy.Clear(); sxx.Clear(); foreach (var e in elevs) { sxy.Add(0); sxx.Add(0); } }
+            }
+            bad.Clear();
+            foreach (ModuleControlSurface m in flaps)
+            {
+                Part pre = m.part.partInfo != null ? m.part.partInfo.partPrefab : null;
+                int idx = m.part.Modules.IndexOf(m);
+                ModuleControlSurface pc = pre != null && idx >= 0 && idx < pre.Modules.Count ? pre.Modules[idx] as ModuleControlSurface : null;
+                if (pc != null && pc.deployInvert != m.deployInvert) bad.Add(m.part.partInfo.title);
+            }
             if (bad.Count > 0)
             {
                 invertInfo = "ZŁE KLAPY – deployInvert INNY NIŻ W CZĘŚCI: " + string.Join(", ", bad.ToArray()) + " – WCZYTAJ CRAFT OD NOWA W HANGARZE";
@@ -179,6 +204,13 @@ namespace RSSBalancer
             if (flaps.Count > 0 || revs.Count > 0)
                 FlightLogger.Event("АП-105: klapy " + flaps.Count + " mod., stery wysokości " + elevs.Count + ", rewers " + revs.Count + " mod., koła " + wheels.Count +
                                    (cfg != null ? ", profil „" + prof.name + "” z FLAPS" : ", bez FLAPS w profilu – tylko ręcznie"));
+        }
+
+        private bool OwnPart(Part p)
+        {
+            string n = p.partInfo != null ? p.partInfo.name : p.name;
+            foreach (string pre in prof.parts) if (n.StartsWith(pre, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         private static float Defl(ModuleControlSurface m)
@@ -222,7 +254,7 @@ namespace RSSBalancer
                 bool revChanged = (nr == null ? "" : nr.anim) != (rcfg == null ? "" : rcfg.anim);
                 prof = np; cfg = nf; rcfg = nr;
                 if (cfgChanged && mode == Mode.Auto) { if (cfg == null) { mode = Mode.Hold; sel = Snap(actual); } else logic = new FlapsLogic(cfg, logic); }
-                if (revChanged) partCount = -1;
+                if (revChanged || cfgChanged) partCount = -1;
             }
             if (v != vessel || v.parts.Count != partCount)
             {
@@ -362,17 +394,19 @@ namespace RSSBalancer
             }
             else if (why == null && Math.Abs(v.ctrlState.roll) < 0.1 && Math.Abs(bank - bank0) > c.rollStop) why = "NIEZADANY PRZECHYŁ " + bank.ToString("0", Inv) + "°";
             if (why == null) return;
-            sel = cmd = actual; mode = Mode.Hold; logic = null;
+            // zatrzymanie na kącie, który autopilot właśnie zadawał (nie na zmierzonym – zmierzony z innymi klapami
+            // potrafił rosnąć i każdy kolejny „stop” wysuwał klapy dalej, aż do 53°)
+            sel = Math.Round(cmd, 1); cmd = sel; mode = Mode.Hold; logic = null;
             Write(cmd);
-            Say("STOP KLAP: " + why + " – klapy zatrzymane na " + actual.ToString("0", Inv) + "°, AUTO wyłączone");
+            Say("STOP KLAP: " + why + " – klapy zatrzymane na " + cmd.ToString("0", Inv) + "°, AUTO wyłączone");
         }
 
         private static double Bank(Vessel v)
         {
-            Vector3 up = (v.CoMD - v.mainBody.position).normalized, nose = v.ReferenceTransform.up, right = v.ReferenceTransform.right;
-            Vector3 lvlRight = Vector3.Cross(up, nose).normalized;
-            if (lvlRight.sqrMagnitude < 1e-4f) return 0;
-            return -Vector3.SignedAngle(lvlRight, -right, nose);    // + = prawe skrzydło w dół
+            // 1.68.2: kąt przechylenia z rzutu skrzydła na pion (wcześniej SignedAngle dawał ±180° przy skrzydłach poziomo –
+            // Tu-95KM 24.12 11:36: „niezadany przechył 180°” zaraz po oderwaniu i klapy uciekły do 53°)
+            Vector3 up = (v.CoMD - v.mainBody.position).normalized, right = v.ReferenceTransform.right;
+            return -Math.Asin(Mathf.Clamp(Vector3.Dot(right, up), -1f, 1f)) * 180 / Math.PI;   // + = prawe skrzydło w dół
         }
 
         private static double Heading(Vessel v)
