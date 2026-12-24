@@ -19,7 +19,7 @@ namespace RSSBalancer
         public double hyst = 20;                          // histereza [km/h]
         public double touchdownTime = 1;                  // koła główne na ziemi dłużej niż [s] → klapy 0
         public double taxiSpeed = 40;                     // po dobiegu poniżej [km/h] przez 5 s – znów ustawienie startowe
-        public double rate = 6;                           // płynna zmiana kąta [°/s] (napęd klap)
+        public double rate = 3;                           // płynna zmiana kąta [°/s] – autopilot sam przesuwa deployAngle (z AtmosphereAutopilot napęd klap nie działa)
         public double gaThrottle = 0.9, gaVs = 2, gaTime = 2;   // odejście: gaz ≥, wznoszenie > [m/s] przez [s]
         public readonly List<double[]> limits = new List<double[]>();   // {kąt, prędkość [km/h], na kąt}: zabezpieczenie
         public double[] trimX, trimY;                     // kąt klap → ster wysokości [°] potrzebny do lotu poziomego

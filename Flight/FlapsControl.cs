@@ -302,7 +302,7 @@ namespace RSSBalancer
                 cmd = cmd + Math.Max(-rate * dt, Math.Min(rate * dt, sel - cmd));
                 Write(cmd);
             }
-            moving = flaps.Count > 0 && (Math.Abs(actual - (mode != Mode.Off ? cmd : actual)) > 0.5 || (mode != Mode.Off && Math.Abs(cmd - sel) > 0.05) || Math.Abs(actual - lastActual) > 0.5 * dt * 6);
+            moving = flaps.Count > 0 && (Math.Abs(actual - (mode != Mode.Off ? cmd : actual)) > 0.5 || (mode != Mode.Off && Math.Abs(cmd - sel) > 0.05) || Math.Abs(actual - lastActual) > 1.0 * dt);
             lastActual = actual;
             Watch(v, spread);
             Elevators(v);
@@ -313,15 +313,24 @@ namespace RSSBalancer
         private double lastActual;
         private bool lastBrakes; private float extWarnT = -100f;
 
+        /// <summary>1.68.1: z AtmosphereAutopilot (klasa SyncModuleControlSurface) napęd klap nie działa – wysunięcie ~0,5 s,
+        /// schowanie przez deploy = False natychmiast. Dlatego płynność daje sam deployAngle (rate °/s z profilu), klapa
+        /// wysunięta zawsze co najmniej MinDeploy° (Sync dzieli przez deployAngle), deploy = False dopiero poniżej tego kąta,
+        /// a po schowaniu w deployAngle wraca ostatni wybrany kąt – klawisz 5 wysuwa wtedy jak zwykle.</summary>
+        private const float MinDeploy = 1f;
+        private double lastSelPos;
+
         private void Write(double a)
         {
+            if (sel > 0.5) lastSelPos = sel;
             for (int i = 0; i < flaps.Count; i++)
             {
                 ModuleControlSurface m = flaps[i];
-                bool dep = a > 0.05;
-                float ang = dep ? (float)Math.Min(a, float.IsNaN(m.deployAngleLimits.y) ? 1.5f * m.ctrlSurfaceRange : m.deployAngleLimits.y) : restore[i];
+                float lim = m.deployAngleLimits.y > 1f ? m.deployAngleLimits.y : 1.5f * m.ctrlSurfaceRange;
+                bool dep = a >= MinDeploy;
+                float ang = dep ? (float)Math.Min(a, lim) : (float)Math.Min(lim, lastSelPos > 0.5 ? lastSelPos : restore[i]);
+                if (Math.Abs(m.deployAngle - ang) > 1e-3f) m.deployAngle = ang;      // najpierw kąt (nigdy 0 przy deploy)
                 if (m.deploy != dep) m.deploy = dep;
-                if (Math.Abs(m.deployAngle - ang) > 1e-3f) m.deployAngle = ang;
                 lastDeploy[i] = dep; lastAngle[i] = ang;
             }
         }
