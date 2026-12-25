@@ -510,7 +510,8 @@ namespace RSSBalancer
                 double cur = FlightProgramRunner.GetD(ap, kv.Key);
                 if (double.IsNaN(cur)) continue;                                      // nie ma takiego pola
                 if (!mjSaved.ContainsKey(kv.Key)) mjSaved[kv.Key] = cur;
-                if (Math.Abs(cur - kv.Value) > 1e-6) { FlightProgramRunner.SetF(ap, kv.Key, kv.Value); set.Add(kv.Key + " " + cur.ToString("0.###", Inv) + "→" + kv.Value.ToString("0.###", Inv)); }
+                // bez drobnych poprawek co sekundę (T/W zmienia się ze spalaniem paliwa) – dopiero od 5% różnicy
+                if (Math.Abs(cur - kv.Value) > 0.05 * Math.Max(Math.Abs(kv.Value), 1e-3)) { FlightProgramRunner.SetF(ap, kv.Key, kv.Value); set.Add(kv.Key + " " + cur.ToString("0.###", Inv) + "→" + kv.Value.ToString("0.###", Inv)); }
             }
             mjAp = ap;
             if (set.Count > 0) FlightLogger.Event("АП-105: MechJeb nastawy" + (prof != null ? " z profilu „" + prof.name + "”" : "") + (accK < 1 ? ", T/W " + tw.ToString("0.00", Inv) : "") + ": " + string.Join(", ", set.ToArray()));

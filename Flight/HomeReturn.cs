@@ -46,30 +46,77 @@ namespace RSSBalancer
             catch (Exception e) { Debug.Log("[RSSBalancer] ДОМОЙ zasięg: " + e.Message); }
         }
 
-        /// <summary>Najbliższy inny wczytany statek ze sterowaniem (np. odczepiony MiG-105) – do przełączenia.</summary>
-        public static Vessel NearestOther(Vessel v, double maxM)
+        /// <summary>Najbliższy inny wczytany statek z kabiną albo sondą (np. odczepiony MiG-105) – do przełączenia. 1.69.1: bez
+        /// wymogu „IsControllable” (statek bez prądu/załogi też się liczy, sterowalne mają pierwszeństwo), do 25 km, z opisem
+        /// odrzuconych w dzienniku – 25.12 przełączenie nie nastąpiło.</summary>
+        public static Vessel NearestOther(Vessel v, double maxM, out string diag)
         {
-            // najpierw statek odczepiony od tego samolotu (te same części z jednego startu – missionID), potem najbliższy inny
             uint mid = v.rootPart != null ? v.rootPart.missionID : 0;
-            Vessel best = null; double bd = maxM; bool bestSame = false;
+            Vessel best = null; int bestScore = -1; double bd = double.MaxValue;
+            var notes = new List<string>();
             foreach (Vessel o in FlightGlobals.VesselsLoaded)
             {
-                if (o == null || o == v || o.vesselType == VesselType.Debris || o.vesselType == VesselType.EVA || o.vesselType == VesselType.Flag) continue;
-                if (!o.IsControllable) continue;
+                if (o == null || o == v) continue;
                 double d = Vector3d.Distance(o.CoMD, v.CoMD);
-                if (d > maxM) continue;
+                string tag = o.vesselName + " " + d.ToString("0", Inv) + " m " + o.vesselType;
+                if (o.vesselType == VesselType.Debris || o.vesselType == VesselType.EVA || o.vesselType == VesselType.Flag || o.vesselType == VesselType.SpaceObject)
+                { notes.Add(tag + " – pominięty (typ)"); continue; }
+                bool cmd = o.parts.Exists(p => p.FindModuleImplementing<ModuleCommand>() != null);
+                if (!cmd) { notes.Add(tag + " – pominięty (brak kabiny/sondy)"); continue; }
                 bool same = mid != 0 && o.parts.Exists(p => p.missionID == mid);
-                if ((same && !bestSame) || (same == bestSame && d < bd)) { bd = d; best = o; bestSame = same; }
+                bool fresh = Recent(o);
+                if (d > maxM && !(same && fresh)) { notes.Add(tag + " – za daleko"); continue; }   // świeżo odczepiony z tego startu: każda odległość (wczytany)
+                int score = (same && fresh ? 4 : 0) + (same ? 2 : 0) + (o.IsControllable ? 1 : 0);
+                notes.Add(tag + (same ? ", ten sam start" : "") + (fresh ? ", odczepiony przed chwilą" : "") + (o.IsControllable ? ", sterowalny" : ", niesterowalny"));
+                if (score > bestScore || (score == bestScore && d < bd)) { bestScore = score; bd = d; best = o; }
             }
+            diag = notes.Count == 0 ? "brak innych wczytanych statków" : string.Join("; ", notes.ToArray());
             return best;
+        }
+
+        // przełączenie poza OnGUI (w Update), z ponowieniem – samo ForceSetActiveVessel z okna mogło nie zadziałać
+        private Vessel switchTo; private float switchT; private int switchTries;
+
+        public void RequestSwitch(Vessel target)
+        {
+            switchTo = target; switchT = Time.realtimeSinceStartup + 0.3f; switchTries = 0;
+        }
+
+        private void Update()
+        {
+            if (switchTo == null || Time.realtimeSinceStartup < switchT) return;
+            if (FlightGlobals.ActiveVessel == switchTo)
+            {
+                FlightLogger.Event("ДОМОЙ: przełączono na " + switchTo.vesselName);
+                switchTo = null; return;
+            }
+            if (!switchTo.loaded || switchTo.state == Vessel.State.DEAD || switchTries >= 4)
+            {
+                ScreenMessages.PostScreenMessage("ДОМОЙ: nie udało się przełączyć na " + switchTo.vesselName + " – użyj klawisza ] lub [", 8f, ScreenMessageStyle.UPPER_CENTER, Color.yellow);
+                FlightLogger.Event("ДОМОЙ: przełączenie na " + switchTo.vesselName + " nieudane (prób " + switchTries + ", wczytany " + switchTo.loaded + ")");
+                switchTo = null; return;
+            }
+            switchTries++;
+            try
+            {
+                if (switchTries == 1) FlightGlobals.ForceSetActiveVessel(switchTo);
+                else FlightGlobals.SetActiveVessel(switchTo);
+            }
+            catch (Exception e) { FlightLogger.Event("ДОМОЙ: przełączenie – wyjątek " + e.Message); }
+            switchT = Time.realtimeSinceStartup + 1f;
         }
 
         /// <summary>Statek, który wraca (dla przycisku w oknie innego statku – przełączenie z powrotem).</summary>
         public Vessel FirstVessel { get { return jobs.Count > 0 ? jobs[0].v : null; } }
         private readonly List<Job> jobs = new List<Job>();
 
-        private void Awake() { Instance = this; }
-        private void OnDestroy() { foreach (Job j in jobs.ToArray()) Release(j, "koniec sceny", false); if (Instance == this) Instance = null; }
+        // 1.69.1: statki odczepione w ostatnich 2 min (GSR 25.12: rakieta z MiG-iem odleciała > 5 km w 10 s i nie została wybrana)
+        private static readonly List<KeyValuePair<Vessel, float>> recent = new List<KeyValuePair<Vessel, float>>();
+        private void OnVesselCreate(Vessel v) { if (v != null) { recent.RemoveAll(k => k.Key == null || Time.realtimeSinceStartup - k.Value > 120f); recent.Add(new KeyValuePair<Vessel, float>(v, Time.realtimeSinceStartup)); } }
+        private static bool Recent(Vessel o) { return recent.Exists(k => k.Key == o && Time.realtimeSinceStartup - k.Value < 120f); }
+
+        private void Awake() { Instance = this; GameEvents.onVesselCreate.Add(OnVesselCreate); }
+        private void OnDestroy() { GameEvents.onVesselCreate.Remove(OnVesselCreate); foreach (Job j in jobs.ToArray()) Release(j, "koniec sceny", false); if (Instance == this) Instance = null; }
 
         public bool Active(Vessel v) { return v != null && jobs.Exists(j => j.v == v); }
         public bool AnyActive { get { return jobs.Count > 0; } }

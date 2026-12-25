@@ -398,7 +398,7 @@ namespace RSSBalancer
                 else if (homeOther != null)
                 {
                     // z innego statku: przełączenie na wracający samolot (klawisze [ ] też działają)
-                    if (homeOther.loaded) { FlightGlobals.ForceSetActiveVessel(homeOther); Say(L("ПЕРЕКЛЮЧЕНИЕ: ", "PRZEŁĄCZENIE: ") + homeOther.vesselName); }
+                    if (homeOther.loaded) { hr.RequestSwitch(homeOther); Say(L("ПЕРЕКЛЮЧЕНИЕ: ", "PRZEŁĄCZENIE: ") + homeOther.vesselName); }
                     else Say(L("САМОЛЁТ ВНЕ ЗОНЫ", "SAMOLOT POZA ZASIĘGIEM"));
                 }
                 else
@@ -410,14 +410,16 @@ namespace RSSBalancer
                     else
                     {
                         // 1.69: od razu na najbliższy inny statek (odczepiony MiG-105) – w atmosferze gra nie pozwala przez mapę
-                        Vessel other = HomeReturn.NearestOther(v, 5000);
+                        string diag;
+                        Vessel other = HomeReturn.NearestOther(v, 25000, out diag);
+                        FlightLogger.Event("ДОМОЙ: kandydaci do przełączenia: " + diag);
                         if (other != null)
                         {
                             FlightLogger.Event("ДОМОЙ: przełączenie na " + other.vesselName + " (" + (Vector3d.Distance(other.CoMD, v.CoMD)).ToString("0", Inv) + " m)");
-                            FlightGlobals.ForceSetActiveVessel(other);
-                            ScreenMessages.PostScreenMessage(v.vesselName + L(" ЛЕТИТ ДОМОЙ – ТЫ В ", " WRACA NA LOTNISKO – JESTEŚ W ") + other.vesselName, 6f, ScreenMessageStyle.UPPER_CENTER, Color.green);
+                            hr.RequestSwitch(other);
+                            ScreenMessages.PostScreenMessage(v.vesselName + L(" ЛЕТИТ ДОМОЙ – ПЕРЕКЛЮЧЕНИЕ НА ", " WRACA NA LOTNISKO – PRZEŁĄCZAM NA ") + other.vesselName, 6f, ScreenMessageStyle.UPPER_CENTER, Color.green);
                         }
-                        else Say(L("ДОМОЙ: ", "POWRÓT: ") + Airports.Selected.name);
+                        else { Say(L("ДОМОЙ: НЕТ ДРУГОГО СТАТКА РЯДОМ", "POWRÓT: BRAK INNEGO STATKU OBOK – ODCZEP NAJPIERW")); ScreenMessages.PostScreenMessage("ДОМОЙ: " + diag, 8f, ScreenMessageStyle.UPPER_CENTER, Color.yellow); }
                     }
                 }
             }
