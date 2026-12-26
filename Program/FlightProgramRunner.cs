@@ -155,7 +155,7 @@ namespace RSSBalancer
             HudText(new Rect(x, y + 50, w, hudSmall.CalcHeight(new GUIContent(small), w) + 4), small, hudSmall, hudShadowSmall, Color.white);
         }
 
-        private void OnDestroy() { GameEvents.onVesselCreate.Remove(OnVesselCreated); if (Instance == this) Instance = null; EndSeparation(); ReleaseAttitude(); if (steerVessel != null) steerVessel.OnFlyByWire -= SteerFbw; }
+        private void OnDestroy() { GameEvents.onVesselCreate.Remove(OnVesselCreated); if (Instance == this) Instance = null; EndSeparation(); InputLockManager.RemoveControlLock(RelLockId); ReleaseAttitude(); if (steerVessel != null) steerVessel.OnFlyByWire -= SteerFbw; }
 
         public bool Active { get { return Running != null && Current >= 0 && Current < Running.steps.Count; } }
 
@@ -279,6 +279,7 @@ namespace RSSBalancer
             RcsCoastGuard(false);    // 1.60.1: RCS wyłączony na czas czekania wraca po zatrzymaniu programu
             StopBlocks();
             EndSeparation();
+            ReleaseBlock(false, null);
             Running = null;
             Current = -1;
         }
@@ -316,6 +317,8 @@ namespace RSSBalancer
         private void FixedUpdate()
         {
             PhysWarpUpdate();
+            // 1.71.2: blokada stage'owania tylko w trakcie rozpędzania na nosicielu, który jest aktywny
+            if (relBlocked && (!patternOn || !patRelease || vessel == null || vessel != FlightGlobals.ActiveVessel || !double.IsNaN(relSepUT))) ReleaseBlock(false, null);
             if (patternOn && vessel != null && vessel == FlightGlobals.ActiveVessel) Pattern();
             if (approachOn && vessel != null && vessel == FlightGlobals.ActiveVessel && !Active) Approach();
             if (!Active) { splitNew.Clear(); return; }

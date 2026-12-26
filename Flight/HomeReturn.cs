@@ -94,12 +94,14 @@ namespace RSSBalancer
 
         public void RequestSwitch(Vessel target)
         {
-            switchTo = target; switchT = Time.realtimeSinceStartup + 0.3f; switchTries = 0;
+            switchTo = target; switchT = Time.realtimeSinceStartup + 0.05f; switchTries = 0;
         }
 
         private void Update()
         {
-            if (switchTo == null || Time.realtimeSinceStartup < switchT) return;
+            if (switchTo == null) return;
+            // 1.71.2: wynik przełączenia sprawdzany w każdej klatce (było: dopiero po 1 s – lot 26.12 20:02: od zwolnienia do startu
+            // programu rakiety 1,7 s, rakieta bez sterowania); ponowienie nadal co 1 s
             if (FlightGlobals.ActiveVessel == switchTo)
             {
                 FlightLogger.Event("ДОМОЙ: przełączono na " + switchTo.vesselName);
@@ -107,6 +109,7 @@ namespace RSSBalancer
                 StartAfterSwitch();
                 return;
             }
+            if (Time.realtimeSinceStartup < switchT) return;
             if (!switchTo.loaded || switchTo.state == Vessel.State.DEAD || switchTries >= 4)
             {
                 AfterSwitchProgram = null;

@@ -337,6 +337,7 @@ namespace RSSBalancer
             }
             double gamNow = Math.Asin(Math.Max(-1, Math.Min(1, vessel.verticalSpeed / V))) * 180 / Math.PI;
             if (relEnd) relGamMax = Math.Max(relGamMax, gamNow);
+            if (double.IsNaN(relSepUT) && Time.realtimeSinceStartup > relChkT) { relChkT = Time.realtimeSinceStartup + 1f; CheckReleaseControllable(); }
             // 1.71.1: „gotowy” przy rel.endGamma − 1°, albo gdy tor przestał rosnąć (lot 26.12 20:02: GSR doszedł do 8,5° na 31 km
             // i tor zaczął maleć – komunikat nie przyszedł wcale), albo po 45 s
             if (relEnd && !relReady && double.IsNaN(relSepUT) && (gamNow >= Tun.D("rel.endGamma") - 1 || (relGamMax > 3 && gamNow < relGamMax - 0.3) || nowUT - relEndUT > 45))
@@ -357,7 +358,14 @@ namespace RSSBalancer
             {
                 // 1.70.1: zwolnienie wykryte – rakieta leży na grzbiecie: nosiciel przy pełnym ciągu i torze w górę wjechałby w nią
                 // (zaczep daje jej ~0,1 m/s). Gaz jałowy i lekkie zniżanie – rakieta (opór ~0,7 m/s²) zostaje z przodu i wyżej.
-                relSepUT = nowUT;
+                relSepUT = nowUT; ReleaseBlock(false, null);
+                if (!relReady)
+                {
+                    // 1.71.2: ostrzeżenie – zwolnienie przed „gotowy” (lot 26.12 20:18: M6 poziomo, q 43 kPa)
+                    string w = "UWAGA: zwolnienie PRZED „gotowy do zwolnienia” – Mach " + M.ToString("F2", Inv) + ", " + (hAsl / 1000).ToString("F1", Inv) + " km, q " + q.ToString("F0", Inv) + " kPa, tor " + gamNow.ToString("F1", Inv) + "°";
+                    FlightLogger.Event(w);
+                    ScreenMessages.PostScreenMessage(w, 10f, ScreenMessageStyle.UPPER_CENTER, Color.yellow);
+                }
                 if (relNext.Length > 0 && AutoAfterRelease()) return;
                 FlightLogger.Event("Zwolnienie wykryte (" + (relParts - vessel.parts.Count) + " części mniej) – nosiciel: gaz jałowy, zniżanie " + Tun.D("rel.sepVs").ToString("0", Inv) + " m/s przez " + Tun.D("rel.sepTime").ToString("0", Inv) + " s, odejście od rakiety");
                 ScreenMessages.PostScreenMessage("Nosiciel odchodzi od rakiety (gaz jałowy, zniżanie)", 6f, ScreenMessageStyle.UPPER_CENTER);
@@ -412,7 +420,77 @@ namespace RSSBalancer
         }
 
         private double relT = double.NaN, relVs, relHt = double.NaN, relDht, relEndUT, relReadyUT, relSepUT = double.NaN; private bool relEnd; private int relParts;
-        private string relNext = ""; private double relGamMax = -90;
+        private string relNext = ""; private double relGamMax = -90; private float relChkT, relBlockMsgT; private bool relBlocked;
+        private const string RelLockId = "RSSB_zwolnienie_blokada";
+
+        /// <summary>1.71.2: statek odłączany najbliższym stage'em z rozdzielaczem musi mieć sterowalną kabinę albo sondę (lot 26.12
+        /// 20:02: MiG bez pilota przy minimumCrew = 1 – rakieta niesterowalna, KSP zerował gaz, ciąg 0 kN). Jeśli nie – ostrzeżenie
+        /// i blokada stage'owania (rel.blockUncontrolled = 0 wyłącza blokadę, zostaje ostrzeżenie).</summary>
+        private void CheckReleaseControllable()
+        {
+            string why = ReleasedUncontrollable(vessel);
+            if (why == null) { ReleaseBlock(false, null); return; }
+            bool block = Tun.D("rel.blockUncontrolled") > 0.5;
+            if (block) ReleaseBlock(true, why);
+            else if (relBlocked) ReleaseBlock(false, null);
+            if (Time.realtimeSinceStartup > relBlockMsgT)
+            {
+                relBlockMsgT = Time.realtimeSinceStartup + 15f;
+                string m = (block ? "ZWOLNIENIE ZABLOKOWANE" : "UWAGA") + ": odłączony statek nie będzie sterowalny – " + why +
+                    (block ? ". Posadź pilota albo ustaw rel.blockUncontrolled = 0" : "");
+                ScreenMessages.PostScreenMessage(m, 12f, ScreenMessageStyle.UPPER_CENTER, Color.red);
+                FlightLogger.Event(m);
+            }
+        }
+
+        private void ReleaseBlock(bool on, string why)
+        {
+            if (on == relBlocked) return;
+            relBlocked = on;
+            if (on) InputLockManager.SetControlLock(ControlTypes.STAGING, RelLockId);
+            else { InputLockManager.RemoveControlLock(RelLockId); if (why == null && relChkT > 0) FlightLogger.Event("Zwolnienie: blokada stage'owania zdjęta"); }
+        }
+
+        /// <summary>null gdy części odłączane najbliższym stage'em z rozdzielaczem mają sterowalną kabinę/sondę (albo nic się nie
+        /// odłącza), inaczej opis braku.</summary>
+        internal static string ReleasedUncontrollable(Vessel v)
+        {
+            if (v == null || v.rootPart == null) return null;
+            for (int s = v.currentStage - 1; s >= 0; s--)
+            {
+                var cut = new HashSet<Part>();
+                foreach (Part p in v.parts)
+                    if (p.inverseStage == s)
+                        foreach (PartModule m in p.Modules)
+                            if ((m is ModuleDecouple || m is ModuleAnchoredDecoupler || m is ModuleDockingNode) && m.isEnabled) { cut.Add(p); break; }
+                if (cut.Count == 0) continue;
+                var seen = new HashSet<Part>(); var st = new Stack<Part>();
+                if (!cut.Contains(v.rootPart)) { st.Push(v.rootPart); seen.Add(v.rootPart); }
+                while (st.Count > 0)
+                {
+                    Part p = st.Pop();
+                    var nb = new List<Part>(p.children); if (p.parent != null) nb.Add(p.parent);
+                    foreach (Part n in nb) if (n != null && !cut.Contains(n) && seen.Add(n)) st.Push(n);
+                }
+                int released = 0; string firstBad = null;
+                foreach (Part p in v.parts)
+                {
+                    if (seen.Contains(p) || cut.Contains(p)) continue;
+                    released++;
+                    int crew = p.protoModuleCrew != null ? p.protoModuleCrew.Count : 0;
+                    foreach (PartModule m in p.Modules)
+                    {
+                        ModuleCommand c = m as ModuleCommand;
+                        if (c == null) continue;
+                        if (crew >= c.minimumCrew) return null;
+                        if (firstBad == null) firstBad = p.partInfo.title + ": załoga " + crew + "/" + c.minimumCrew;
+                    }
+                }
+                if (released == 0) return null;
+                return firstBad ?? ("w " + released + " odłączanych częściach nie ma kabiny ani sondy (stage " + s + ")");
+            }
+            return null;
+        }
 
         /// <summary>1.71.1: następny stage nosiciela bez rozdzielaczy, w którym są tylko już pracujące silniki (GSR 4: stage 6 –
         /// silniki włączone przez autopilot przy starcie), odpalany od razu – żeby pierwsza spacja zwalniała rakietę. W lotach 26.12
