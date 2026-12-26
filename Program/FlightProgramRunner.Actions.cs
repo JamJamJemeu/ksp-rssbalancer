@@ -53,6 +53,29 @@ namespace RSSBalancer
                         FlightLogger.Event("Program lotu: odłączenie „" + val + "” – " + cnt + " części");
                         if (cnt == 0) LastMessage += "\nBrak części do odłączenia: „" + val + "”.";
                     }
+                    else if (key == "engines")
+                    {
+                        // 1.70.1: włączenie / wyłączenie silników wybranych części bez stage'a („engines = MiG105orbzrd”,
+                        // „engines = off GSR”). MiG-105 po odłączeniu: stage 0 otworzyłby też spadochron.
+                        bool off = val.StartsWith("off ", StringComparison.OrdinalIgnoreCase);
+                        string pat = off ? val.Substring(4).Trim() : val.StartsWith("on ", StringComparison.OrdinalIgnoreCase) ? val.Substring(3).Trim() : val;
+                        System.Text.RegularExpressions.Regex rx = new System.Text.RegularExpressions.Regex(pat, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        int cnt = 0;
+                        foreach (Part p in vessel.parts)
+                            if (p != null && p.partInfo != null && rx.IsMatch(p.partInfo.name))
+                                foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
+                                {
+                                    if (off && e.EngineIgnited) { e.Shutdown(); cnt++; }
+                                    else if (!off && !e.EngineIgnited) { e.Activate(); cnt++; }
+                                }
+                        FlightLogger.Event("Program lotu: silniki „" + pat + "” " + (off ? "wyłączone" : "włączone") + " – " + cnt + " szt.");
+                        if (cnt == 0) LastMessage += "\nBrak silników do " + (off ? "wyłączenia" : "włączenia") + ": „" + pat + "”.";
+                    }
+                    else if (key == "wings")
+                    {
+                        // 1.70.1: składane skrzydła z profilu (foldAnim): „wings = unfold” (lot poddźwiękowy) / „wings = fold”
+                        FoldWings(val.Trim().ToLowerInvariant() == "fold");
+                    }
                     else if (key == "descentMode")
                     {
                         // tryb zniżania kapsuły RN (RNDescentMode): przesunięty środek masy = nośność jak w prawdziwym Sojuzie

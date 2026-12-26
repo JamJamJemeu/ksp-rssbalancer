@@ -173,7 +173,7 @@ namespace RSSBalancer
             object ap = Airplane();
             if (ap == null) { LastMessage += "\nMechJeb: brak Aircraft Autopilot."; return; }
             ReleaseAttitude();
-            patRelease = mode == "release"; relReady = false; relClimb = false; relLog = 0; relT = double.NaN;
+            patRelease = mode == "release"; relReady = false; relClimb = false; relLog = 0; relT = double.NaN; relSepUT = double.NaN; relParts = 0; relEnd = false;
             patTakeoffOnly = mode == "takeoff" || patRelease; patJoin = mode == "join" && !vessel.Landed; TakeoffDone = false;
             // kierunek startu = kierunek pasa najbliższy kursowi nosa; lądujemy w tym samym kierunku (próg „za plecami”).
             // W locie (dołączenie): kierunek pasa najbliższy kursowi lotu.
@@ -329,7 +329,7 @@ namespace RSSBalancer
             double vsT;
             if (!relEnd && (M >= relMach || hAsl >= relAlt))
             {
-                relEnd = true; relEndUT = nowUT; relReady = true;
+                relEnd = true; relEndUT = nowUT; relReady = true; relParts = vessel.parts.Count; relSepUT = double.NaN;
                 string msg = "ZRZUT: gotowy do zwolnienia – Mach " + M.ToString("F2", Inv) + ", " + (hAsl / 1000).ToString("F1", Inv) + " km, q " + q.ToString("F0", Inv) + " kPa, kurs " + hdg.ToString("F1", Inv) + "° (orbita " + inc.ToString("0.#", Inv) + "°)";
                 FlightLogger.Event(msg + " – tor " + Tun.D("rel.endGamma").ToString("0", Inv) + "° w górę");
                 ScreenMessages.PostScreenMessage(msg, 15f, ScreenMessageStyle.UPPER_CENTER);
@@ -338,11 +338,35 @@ namespace RSSBalancer
                     try { GamePersistence.SaveGame("przed_zwolnieniem", HighLogic.SaveFolder, SaveMode.OVERWRITE); FlightLogger.Event("Zapis gry: przed_zwolnieniem (wczytanie: Alt+F9)"); }
                     catch (Exception e) { FlightLogger.Event("Zapis gry nie wyszedł: " + e.Message); }
             }
+            if (relEnd && relParts > 0 && vessel.parts.Count < relParts && double.IsNaN(relSepUT))
+            {
+                // 1.70.1: zwolnienie wykryte – rakieta leży na grzbiecie: nosiciel przy pełnym ciągu i torze w górę wjechałby w nią
+                // (zaczep daje jej ~0,1 m/s). Gaz jałowy i lekkie zniżanie – rakieta (opór ~0,7 m/s²) zostaje z przodu i wyżej.
+                relSepUT = nowUT;
+                FlightLogger.Event("Zwolnienie wykryte (" + (relParts - vessel.parts.Count) + " części mniej) – nosiciel: gaz jałowy, zniżanie " + Tun.D("rel.sepVs").ToString("0", Inv) + " m/s przez " + Tun.D("rel.sepTime").ToString("0", Inv) + " s, odejście od rakiety");
+                ScreenMessages.PostScreenMessage("Nosiciel odchodzi od rakiety (gaz jałowy, zniżanie)", 6f, ScreenMessageStyle.UPPER_CENTER);
+            }
+            if (!double.IsNaN(relSepUT))
+            {
+                SetF(ap, "SpeedTarget", 0.0);
+                SetF(ap, "RollLimit", 10.0);
+                double sv = Tun.D("rel.sepVs");
+                relVs += Math.Max(-3 * dt, Math.Min(3 * dt, sv - relVs));
+                SetF(ap, "VertSpeedTarget", relVs);
+                patternPhase = "odejście od rakiety, " + (nowUT - relSepUT).ToString("F0", Inv) + " s, Mach " + M.ToString("F2", Inv) + ", " + (hAsl / 1000).ToString("F1", Inv) + " km";
+                if (nowUT - relSepUT > Tun.D("rel.sepTime"))
+                {
+                    SetF(ap, "AltitudeTarget", hAsl); SetF(ap, "VertSpeedTarget", 20.0); SetF(ap, "SpeedTarget", Math.Sqrt(2 * q1 * 1000 / rho)); Call(ap, "EnableAltitudeHold");
+                    patternOn = false; TakeoffDone = true; patternPhase = "";
+                    FlightLogger.Event("Nosiciel po zwolnieniu: trzymanie wysokości " + (hAsl / 1000).ToString("F1", Inv) + " km, kurs, prędkość do q " + q1.ToString("0", Inv) + " kPa – dalej ДОМОЙ albo АП-105");
+                }
+                return;
+            }
             if (relEnd)
             {
                 // tor w górę; gdy q spadnie do 60 % zadanego (albo po 90 s) – trzymanie wysokości
                 vsT = V * Math.Sin(Tun.D("rel.endGamma") * Math.PI / 180);
-                if (q < 0.6 * qT || nowUT - relEndUT > 90)
+                if (q < 0.6 * qT || nowUT - relEndUT > Tun.D("rel.endTime"))
                 {
                     SetF(ap, "AltitudeTarget", hAsl); SetF(ap, "VertSpeedTarget", 20.0); Call(ap, "EnableAltitudeHold");
                     patternOn = false; TakeoffDone = true; patternPhase = "";
@@ -370,7 +394,7 @@ namespace RSSBalancer
             if (nowUT > relLog) { relLog = nowUT + 20; FlightLogger.Event(patternPhase); }
         }
 
-        private double relT = double.NaN, relVs, relHt = double.NaN, relDht, relEndUT; private bool relEnd;
+        private double relT = double.NaN, relVs, relHt = double.NaN, relDht, relEndUT, relSepUT = double.NaN; private bool relEnd; private int relParts;
 
         /// <summary>Wysokość [m n.p.m.], na której gęstość powietrza (bieżąca planeta, standardowa temperatura) wynosi rhoT; bisekcja 0–80 km.</summary>
         private double HeightForDensity(double rhoT)
@@ -391,6 +415,18 @@ namespace RSSBalancer
             Vector3d up = (vessel.CoMD - vessel.mainBody.position).normalized;
             Vector3d north = Vector3d.Exclude(up, vessel.mainBody.transform.up).normalized, east = Vector3d.Cross(up, north).normalized;
             return (Math.Atan2(Vector3d.Dot(v, east), Vector3d.Dot(v, north)) * 180 / Math.PI + 360) % 360;
+        }
+
+        /// <summary>1.70.1: skrzydła z profilu (foldAnim) złożone (czas animacji 1) albo rozłożone (0) – akcja programu „wings”.</summary>
+        private void FoldWings(bool fold)
+        {
+            string an = VehicleProfile.Current.foldAnim;
+            if (string.IsNullOrEmpty(an) || vessel == null) { FlightLogger.Event("Skrzydła: profil „" + VehicleProfile.Current.name + "” nie ma foldAnim"); return; }
+            int n = 0;
+            foreach (Part p in vessel.parts)
+                foreach (ModuleAnimateGeneric m in p.FindModulesImplementing<ModuleAnimateGeneric>())
+                    if (m.animationName == an && (fold ? m.animTime < 0.5f : m.animTime > 0.5f)) { m.Toggle(); n++; }
+            FlightLogger.Event("Skrzydła " + (fold ? "składane" : "rozkładane") + " (" + n + " szt." + (n == 0 ? " – już były" : "") + ")");
         }
 
         /// <summary>Składane skrzydła (MiG-105) przed lotem rozłożone: animacja z profilu na czasie 0.</summary>

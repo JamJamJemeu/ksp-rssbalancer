@@ -92,7 +92,8 @@ namespace RSSBalancer
                 case "aligned": return holdAttitude && attError < Tun.D("burn.alignedTol") ? 1 : 0;
                 case "rwydist": return approachOn || rwySet ? RunwayDistance() / 1000.0 : double.NaN;
                 case "landed": return vessel.Landed ? 1 : 0;
-                case "releaseready": return relReady ? 1 : 0;           // 1.69.3: nosiciel na wysokości i kursie zrzutu
+                case "releaseready": return relReady ? 1 : 0;
+                case "neardist": return NearestVesselDist();             // 1.70.1: odległość do najbliższego innego statku [m] (odejście po rozdzieleniu)           // 1.69.3: nosiciel na wysokości i kursie zrzutu
                 case "siteangle": return SiteAngle(false);
                 case "sitexrange": return SiteAngle(true);
                 case "deorbitin": return DeorbitIn();
@@ -108,6 +109,16 @@ namespace RSSBalancer
                 case "upper": return id != null && id.ok ? Running_(id.upper, v) : double.NaN;
             }
             return double.NaN;
+        }
+
+        /// <summary>1.70.1: odległość [m] do najbliższego innego wczytanego statku (bez flag); 1e9, gdy żadnego nie ma.</summary>
+        private double NearestVesselDist()
+        {
+            double best = 1e9;
+            foreach (Vessel o in FlightGlobals.VesselsLoaded)
+                if (o != null && o != vessel && o.vesselType != VesselType.Flag)
+                    best = Math.Min(best, (o.CoMD - vessel.CoMD).magnitude);
+            return best;
         }
 
         /// <summary>
