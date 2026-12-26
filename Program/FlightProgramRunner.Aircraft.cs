@@ -173,7 +173,8 @@ namespace RSSBalancer
             object ap = Airplane();
             if (ap == null) { LastMessage += "\nMechJeb: brak Aircraft Autopilot."; return; }
             ReleaseAttitude();
-            patTakeoffOnly = mode == "takeoff"; patJoin = mode == "join" && !vessel.Landed; TakeoffDone = false;
+            patRelease = mode == "release"; relReady = false; relClimb = false; relLog = 0;
+            patTakeoffOnly = mode == "takeoff" || patRelease; patJoin = mode == "join" && !vessel.Landed; TakeoffDone = false;
             // kierunek startu = kierunek pasa najbliższy kursowi nosa; lądujemy w tym samym kierunku (próg „za plecami”).
             // W locie (dołączenie): kierunek pasa najbliższy kursowi lotu.
             Vector3d a = Surf(rwyLatA, rwyLonA, rwyAlt), b = Surf(rwyLatB, rwyLonB, rwyAlt);
@@ -254,6 +255,7 @@ namespace RSSBalancer
         private void TakeoffClimb(object ap, Vector3d pos, Vector3d up, double h, double easNow, double vSt)
         {
             VehicleProfile vp = VehicleProfile.Current;
+            if (patRelease && (relClimb || h >= Math.Min(PatAlt, 1000) - 30)) { ReleaseClimb(ap, h, easNow, vSt); return; }
             double vs = Math.Max(-vp.climbMax, Math.Min(vp.climbMax, 0.05 * (PatAlt - h)));
             if (vs > 0) vs = Math.Min(vs, Math.Max(1.0, (easNow - vp.climbK * vSt) * 0.8));
             if (StallLevel >= 1) vs = Math.Min(vs, 0.0);
@@ -272,6 +274,69 @@ namespace RSSBalancer
             patternOn = false; TakeoffDone = true; patternPhase = "";
             if (abOn) Afterburner(false, "koniec wznoszenia");
             FlightLogger.Event("Start: wysokość " + h.ToString("F0", Inv) + " m – autopilot trzyma kurs " + rwyHeading.ToString("F0", Inv) + "°, wysokość " + PatAlt.ToString("F0", Inv) + " m, prędkość");
+        }
+
+        // ------------------------------------------------------------------ 1.69.3: nosiciel – wznoszenie do zrzutu
+        public bool ReleaseReady { get { return relReady; } }
+        private bool patRelease, relReady, relClimb; private double relLog;
+
+        /// <summary>Kurs [°] na orbitę o nachyleniu inc [°] z szerokości lat [°], z poprawką na obrót planety (prędkość orbitalna
+        /// na 200 km). Bajkonur 45,9° N, 51,6° → ~62°. north = false: gałąź południowa (kurs 180° − kurs).</summary>
+        public static double InclinationHeading(CelestialBody b, double lat, double inc, bool north)
+        {
+            double cl = Math.Cos(lat * Math.PI / 180), ci = Math.Cos(inc * Math.PI / 180);
+            double sinA = Math.Max(-1, Math.Min(1, ci / Math.Max(1e-6, cl)));       // nachylenie < szerokości: najbliżej – na wschód
+            double azI = Math.Asin(sinA);
+            double vOrb = Math.Sqrt(b.gravParameter / (b.Radius + 200000)), vRot = 2 * Math.PI * b.Radius * cl / Math.Max(1, b.rotationPeriod);
+            double az = Math.Atan2(vOrb * Math.Sin(azI) - vRot, vOrb * Math.Cos(azI)) * 180 / Math.PI;
+            if (!north) az = 180 - az;
+            return (az + 360) % 360;
+        }
+
+        /// <summary>„pattern = release”: po starcie (jak „takeoff”) wznoszenie do rel.alt [m n.p.m.] z prędkością pionową rel.vs,
+        /// kursem na orbitę o nachyleniu rel.inc (liczonym na bieżąco z szerokości), automat prędkości do EAS rel.eas
+        /// (0 = pełny ciąg). Na wysokości i kursie: „gotowy do zrzutu”, autopilot trzyma wysokość, kurs i prędkość.
+        /// Wzór: lot GSR 3 25.12 – ręcznie АП-105: 50 m/s pionowo, EAS ~260 m/s, kurs 67°, 30 km przy Mach 4,3.</summary>
+        private void ReleaseClimb(object ap, double h, double easNow, double vSt)
+        {
+            VehicleProfile vp = VehicleProfile.Current;
+            double relAlt = Tun.D("rel.alt"), inc = Tun.D("rel.inc"), vsMax = Tun.D("rel.vs"), eas = Tun.D("rel.eas");
+            bool north = Tun.D("rel.south") < 0.5;
+            double hdg = InclinationHeading(vessel.mainBody, vessel.latitude, inc, north);
+            double hAsl = vessel.altitude, dh = relAlt - hAsl;
+            if (!relClimb)
+            {
+                relClimb = true;
+                if (abOn) Afterburner(false, "wznoszenie do zrzutu – tryb maksymalny");
+                FlightLogger.Event("Zrzut: wznoszenie do " + (relAlt / 1000).ToString("F1", Inv) + " km, " + vsMax.ToString("F0", Inv) + " m/s, kurs " + hdg.ToString("F1", Inv) +
+                    "° (orbita " + inc.ToString("0.#", Inv) + "° z szerokości " + vessel.latitude.ToString("F2", Inv) + "°), EAS " + (eas > 0 ? eas.ToString("F0", Inv) + " m/s" : "pełny ciąg"));
+            }
+            SetF(ap, "HeadingTarget", hdg);
+            SetF(ap, "RollLimit", PatBank);
+            double rho = Math.Max(1e-6, vessel.atmDensity);
+            SetF(ap, "SpeedTarget", eas > 0 ? eas * Math.Sqrt(1.225 / rho) : 10000.0);
+            double vs = Math.Max(-vsMax, Math.Min(vsMax, 0.05 * dh));
+            if (vs > 0) vs = Math.Min(vs, Math.Max(1.0, (easNow - vp.climbK * vSt) * 0.8));   // jak przy starcie: bez wznoszenia na granicy przeciągnięcia
+            if (StallLevel >= 1) vs = Math.Min(vs, 0.0);
+            SetF(ap, "VertSpeedTarget", vs);
+            double hErr = Math.Abs(((vessel.srfSpeed > 30 ? HeadingOf(vessel.srf_velocity) : hdg) - hdg + 540) % 360 - 180);
+            patternPhase = "zrzut: wznoszenie, " + (hAsl / 1000).ToString("F1", Inv) + " / " + (relAlt / 1000).ToString("F1", Inv) + " km, kurs " + hdg.ToString("F1", Inv) + "° (błąd " + hErr.ToString("F1", Inv) + "°), EAS " + easNow.ToString("F0", Inv) + " m/s, Mach " + vessel.mach.ToString("F2", Inv);
+            if (Planetarium.GetUniversalTime() > relLog) { relLog = Planetarium.GetUniversalTime() + 20; FlightLogger.Event(patternPhase); }
+            if (Math.Abs(dh) > 300 || hErr > 1.5) return;
+            SetF(ap, "AltitudeTarget", relAlt);
+            SetF(ap, "VertSpeedTarget", Math.Max(5.0, Math.Min(vsMax, 20.0)));
+            Call(ap, "EnableAltitudeHold");
+            relReady = true; patternOn = false; TakeoffDone = true; patternPhase = "";
+            string msg = "ZRZUT: gotowy – " + (hAsl / 1000).ToString("F1", Inv) + " km, Mach " + vessel.mach.ToString("F2", Inv) + ", kurs " + hdg.ToString("F1", Inv) + "° na orbitę " + inc.ToString("0.#", Inv) + "°";
+            FlightLogger.Event(msg + " (szerokość " + vessel.latitude.ToString("F2", Inv) + "°) – autopilot trzyma wysokość, kurs i prędkość");
+            ScreenMessages.PostScreenMessage(msg, 10f, ScreenMessageStyle.UPPER_CENTER);
+        }
+
+        private double HeadingOf(Vector3d v)
+        {
+            Vector3d up = (vessel.CoMD - vessel.mainBody.position).normalized;
+            Vector3d north = Vector3d.Exclude(up, vessel.mainBody.transform.up).normalized, east = Vector3d.Cross(up, north).normalized;
+            return (Math.Atan2(Vector3d.Dot(v, east), Vector3d.Dot(v, north)) * 180 / Math.PI + 360) % 360;
         }
 
         /// <summary>Składane skrzydła (MiG-105) przed lotem rozłożone: animacja z profilu na czasie 0.</summary>
@@ -340,7 +405,7 @@ namespace RSSBalancer
             }
             if (!patGearUp && h > vp.gearUpH) { patGearUp = true; vessel.ActionGroups.SetGroup(KSPActionGroup.Gear, false); FlightLogger.Event("Krąg: podwozie schowane"); }
             // jak w OK-GLI: dopalacz do startu i wznoszenia, na wysokości kręgu tryb maksymalny bez dopalacza
-            if (abOn && h > PatAlt - 150) Afterburner(false, "wysokość kręgu " + h.ToString("F0", Inv) + " m");
+            if (abOn && h > PatAlt - 150 && !patRelease) Afterburner(false, "wysokość kręgu " + h.ToString("F0", Inv) + " m");
             if (patFinal) { PatternFinal(ap, pos, up, x, h, easNow, vSt); return; }
             if (patTakeoffOnly) { TakeoffClimb(ap, pos, up, h, easNow, vSt); return; }
 

@@ -92,6 +92,7 @@ namespace RSSBalancer
                 case "aligned": return holdAttitude && attError < Tun.D("burn.alignedTol") ? 1 : 0;
                 case "rwydist": return approachOn || rwySet ? RunwayDistance() / 1000.0 : double.NaN;
                 case "landed": return vessel.Landed ? 1 : 0;
+                case "releaseready": return relReady ? 1 : 0;           // 1.69.3: nosiciel na wysokości i kursie zrzutu
                 case "siteangle": return SiteAngle(false);
                 case "sitexrange": return SiteAngle(true);
                 case "deorbitin": return DeorbitIn();

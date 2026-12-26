@@ -121,6 +121,13 @@ namespace RSSBalancer
             A("Podejście i lądowanie", "hac.em", "600", "m", "HAC – zapas energii");
             A("Podejście i lądowanie", "taem.v", "800", "m/s", "TAEM – prędkość początku");
             A("Podejście i lądowanie", "taem.dist", "100000", "m", "TAEM – odległość początku");
+            // --- 1.69.3: nosiciel (GSR Spirali, Tu-95KM) – wznoszenie do zrzutu, „pattern = release”
+            A("Zrzut z nosiciela", "rel.alt", "28000", "m", "wysokość zrzutu nad poziomem morza (GSR 3 25.12: zrzut na 28,8 km)");
+            A("Zrzut z nosiciela", "rel.inc", "51.6", "°", "nachylenie orbity docelowej – kurs liczony na bieżąco z szerokości (Bajkonur 51,6° → ~62°)");
+            A("Zrzut z nosiciela", "rel.south", "0", "", "1 = gałąź południowa (kurs na południowy wschód)");
+            A("Zrzut z nosiciela", "rel.vs", "50", "m/s", "najwyższa prędkość pionowa wznoszenia");
+            A("Zrzut z nosiciela", "rel.eas", "260", "m/s", "prędkość przyrządowa (EAS) wznoszenia; 0 = pełny ciąg");
+            A("Autopilot samolotu", "ap.yawDamper", "0", "", "tłumik odchylenia: 0 = wył., 1 = MechJeb YawKp 3 / YawKd 1,5 (ślizg), samoczynnie słabszy przy bujaniu");
             A("Ekrany", "tv.fps", "25", "1/s", "Ekrany TV КУРС/ПУМ – klatek na sekundę (0 = każda klatka gry)");
         }
 

@@ -161,7 +161,7 @@ namespace RSSBalancer
                     }
                     else if (key == "pattern")
                     {
-                        if (val == "on" || val == "takeoff" || val == "join") StartPattern(val); else StopPattern();
+                        if (val == "on" || val == "takeoff" || val == "join" || val == "release") StartPattern(val); else StopPattern();
                     }
                     else if (key == "approach")
                     {

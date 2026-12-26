@@ -430,9 +430,9 @@ namespace RSSBalancer
         /// trzyma on cokolwiek (kurs, wysokość, prędkość pionową, przechylenie); po wyłączeniu wszystkiego – stare wartości wracają
         /// (MechJeb zapisuje je w ustawieniach statku). Tu-95 24.12 10:18: domyślne nastawy dawały bujanie ±10 m/s i ±30° przechylenia.</summary>
         // 1.69: bujanie (PIO) i silniki o dużym ciągu – nastawy MechJeba zmniejszane automatycznie, także bez profilu z pliku
-        private double pioPitchK = 1, pioRollK = 1;
-        private readonly Queue<float> pitchFlips = new Queue<float>(), rollFlips = new Queue<float>();
-        private int pitchSign, rollSign; private float pitchAdjT = -100f, rollAdjT = -100f;
+        private double pioPitchK = 1, pioRollK = 1, pioYawK = 1;
+        private readonly Queue<float> pitchFlips = new Queue<float>(), rollFlips = new Queue<float>(), yawFlips = new Queue<float>();
+        private int pitchSign, rollSign, yawSign; private float pitchAdjT = -100f, rollAdjT = -100f, yawAdjT = -100f;
         private static readonly string[] Managed = { "PitKp", "PitKi", "RolKp", "RolKi", "AccKp", "AccKi" };
 
         private static double ThrustToWeight(Vessel v)
@@ -451,12 +451,19 @@ namespace RSSBalancer
         {
             if (ap == null || v.Landed || !(FlightProgramRunner.GetB(ap, "AltitudeHoldEnabled") || FlightProgramRunner.GetB(ap, "VertSpeedHoldEnabled") ||
                                             FlightProgramRunner.GetB(ap, "HeadingHoldEnabled") || FlightProgramRunner.GetB(ap, "RollHoldEnabled")))
-            { pitchFlips.Clear(); rollFlips.Clear(); return; }
+            { pitchFlips.Clear(); rollFlips.Clear(); yawFlips.Clear(); return; }
             float now = Time.time;
             double q = Vector3.Dot(v.angularVelocity, v.ReferenceTransform.right) * 180 / Math.PI;
             double pr = Vector3.Dot(v.angularVelocity, v.ReferenceTransform.up) * 180 / Math.PI;
             Flip(q, 3, ref pitchSign, pitchFlips, now);
             Flip(pr, 6, ref rollSign, rollFlips, now);
+            double yr = Vector3.Dot(v.angularVelocity, v.ReferenceTransform.forward) * 180 / Math.PI;   // oś pionowa
+            Flip(yr, 2, ref yawSign, yawFlips, now);
+            if (yawFlips.Count >= 5 && now - yawAdjT > 16f && pioYawK > 0.21 && Tun.D("ap.yawDamper") > 0)
+            {
+                pioYawK = Math.Max(0.2, pioYawK * 0.6); yawAdjT = now; yawFlips.Clear(); mjNext = 0;
+                Say("BUJANIE W ODCHYLENIU – tłumik odchylenia (MechJeb YawKp/YawKd) ×" + pioYawK.ToString("0.00", Inv), false);
+            }
             if (pitchFlips.Count >= 5 && now - pitchAdjT > 16f && pioPitchK > 0.31)
             {
                 pioPitchK = Math.Max(0.3, pioPitchK * 0.6); pitchAdjT = now; pitchFlips.Clear(); mjNext = 0;
@@ -486,7 +493,7 @@ namespace RSSBalancer
             if (Time.realtimeSinceStartup < mjNext) return;
             mjNext = Time.realtimeSinceStartup + 1f;
             object ap = ap0;
-            if (mjAp != null && !ReferenceEquals(ap, mjAp)) { RestoreMj(); pioPitchK = pioRollK = 1; }   // inny statek
+            if (mjAp != null && !ReferenceEquals(ap, mjAp)) { RestoreMj(); pioPitchK = pioRollK = pioYawK = 1; }   // inny statek
             if (ap == null) return;
             bool on = FlightProgramRunner.GetB(ap, "HeadingHoldEnabled") || FlightProgramRunner.GetB(ap, "AltitudeHoldEnabled") ||
                       FlightProgramRunner.GetB(ap, "VertSpeedHoldEnabled") || FlightProgramRunner.GetB(ap, "RollHoldEnabled") || FlightProgramRunner.GetB(ap, "SpeedHoldEnabled");
@@ -495,6 +502,16 @@ namespace RSSBalancer
             if (prof != null)
                 foreach (KeyValuePair<string, string> kv in prof.mjAirplane)
                 { double w; if (double.TryParse(kv.Value, NumberStyles.Float, Inv, out w)) want[kv.Key] = w; }
+            // 1.69.3: tłumik odchylenia – MechJeb przy trzymaniu kursu już steruje sterem kierunku na zerowy ślizg (YawKp/Ki/Kd),
+            // ale domyślnie 1 / 0,25 / 0,02: 1° ślizgu = 1 % steru, czyli prawie nic. ap.yawDamper = 1 → YawKp 3, YawKd 1,5
+            // (człon D działa na szybkość zmian ślizgu = tłumienie holendra); przy bujaniu w odchyleniu ×0,6 (najmniej 0,2).
+            double yd = Tun.D("ap.yawDamper");
+            if (yd > 0)
+            {
+                if (!want.ContainsKey("YawKp")) want["YawKp"] = 3.0 * yd;
+                if (!want.ContainsKey("YawKd")) want["YawKd"] = 1.5 * yd;
+                want["YawKp"] *= pioYawK; want["YawKd"] *= pioYawK;
+            }
             double tw = ThrustToWeight(v), accK = tw > 0.6 ? 0.6 / tw : 1;
             foreach (string key in Managed)
             {

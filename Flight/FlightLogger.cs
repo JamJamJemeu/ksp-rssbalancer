@@ -283,7 +283,7 @@ namespace RSSBalancer
              .Append("pochylenie [°];kurs [°];kąt toru lotu [°];kąt natarcia [°];prędk. kątowa [°/s];")
              .Append("ciśn. dynamiczne [kPa];ciśn. statyczne [kPa];gęstość [kg/m³];temp. zewn. [K];Mach;")
              .Append("przepustnica [%];ster pochylenia;ster odchylenia;ster przechylenia;SAS;RCS;")
-             .Append("przechylenie [°];MJ steruje;MJ cel pochylenie [°];MJ cel kurs [°];MJ błąd orientacji [°];PVG status;PVG pochylenie [°];PVG kurs [°];cel KSP;")
+             .Append("przechylenie [°];ślizg [°];MJ steruje;MJ cel pochylenie [°];MJ cel kurs [°];MJ błąd orientacji [°];PVG status;PVG pochylenie [°];PVG kurs [°];cel KSP;")
              .Append("ciąg [kN];masa [t];TWR (lokalne);stage;Δv stock próżnia [m/s];Δv stock bieżący stage [m/s];czas bieżącego stage'u [s];");
             foreach (string r in resources) h.Append(r).Append(" [jedn.];");
             for (int i = 0; i < groups.Count; i++)
@@ -377,6 +377,9 @@ namespace RSSBalancer
                 if (hor.sqrMagnitude < 1e-6f) hor = Vector3.ProjectOnPlane(north, fwd);
                 double roll = Vector3.SignedAngle(hor.normalized, Vector3.ProjectOnPlane(topV, fwd).normalized, fwd);
                 Col(sb, N(roll, 1));
+                // 1.69.3: ślizg jak w MechJebie (kurs nosa − kurs toru po powierzchni, + = nos w prawo) – do sprawdzenia tłumika odchylenia
+                Vector3 sv = Vector3.ProjectOnPlane((Vector3)v.srf_velocity, up), sf = Vector3.ProjectOnPlane(fwd, up);
+                Col(sb, v.srfSpeed > 30 && sv.sqrMagnitude > 1f && sf.sqrMagnitude > 1e-4f ? N(Vector3.SignedAngle(sv, sf, up), 2) : "");
                 MjDiag(sb, v, up, north, east);
                 if (v.altitude < 2000 && v.missionTime < 60) MjPvgInputs(v);
                 Col(sb, v.targetObject != null ? v.targetObject.GetName().Replace(";", ",") : "");
