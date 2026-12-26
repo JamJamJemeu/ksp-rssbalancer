@@ -316,7 +316,7 @@ namespace RSSBalancer
             double qT = M <= m0 ? q0 : M >= m1 ? q1 : q0 + (q1 - q0) * (M - m0) / Math.Max(0.01, m1 - m0);
             if (!relClimb)
             {
-                relClimb = true; relVs = vessel.verticalSpeed; relHt = double.NaN; relDht = 0; relEnd = false; relEndUT = 0;
+                relClimb = true; relVs = vessel.verticalSpeed; relHt = double.NaN; relDht = 0; relEnd = false; relEndUT = 0; relParts = vessel.parts.Count; relGamMax = -90;
                 FlightLogger.Event("Rozpędzanie: start wznoszenia (h " + h.ToString("F0", Inv) + " m) – kurs " + hdg.ToString("F1", Inv) + "° na orbitę " + inc.ToString("0.#", Inv) + "° z szerokości " +
                     vessel.latitude.ToString("F2", Inv) + "°, q " + q0.ToString("0", Inv) + "→" + q1.ToString("0", Inv) + " kPa (M " + m0.ToString("0.##", Inv) + "–" + m1.ToString("0.##", Inv) + "), koniec Mach " +
                     relMach.ToString("0.#", Inv) + " / " + (relAlt / 1000).ToString("F1", Inv) + " km");
@@ -332,12 +332,16 @@ namespace RSSBalancer
                 // 1.71: koniec rozpędzania → podciągnięcie ze stałym tempem rel.pullRate (°/s toru). Lot 26.12 18:41: tor „10°” zmieniał się
                 // ograniczeniem 2 m/s² prędkości pionowej – przy zwolnieniu był 0,7°, a rakieta przy Mach 6 i 40 kPa z ograniczeniem kąta
                 // natarcia (q·α) nie mogła się wznieść (model tools/gsr_model/air2.py: spada z 27,7 km przy każdym ograniczeniu).
-                relEnd = true; relEndUT = nowUT; relParts = vessel.parts.Count; relSepUT = double.NaN;
+                relEnd = true; relEndUT = nowUT; relGamMax = -90;
                 FlightLogger.Event("Rozpędzanie: koniec (Mach " + M.ToString("F2", Inv) + ", " + (hAsl / 1000).ToString("F1", Inv) + " km) – podciąganie do " + Tun.D("rel.endGamma").ToString("0", Inv) + "° toru, " + Tun.D("rel.pullRate").ToString("0.##", Inv) + "°/s");
             }
             double gamNow = Math.Asin(Math.Max(-1, Math.Min(1, vessel.verticalSpeed / V))) * 180 / Math.PI;
-            if (relEnd && !relReady && double.IsNaN(relSepUT) && (gamNow >= Tun.D("rel.endGamma") - 1 || nowUT - relEndUT > 90))
+            if (relEnd) relGamMax = Math.Max(relGamMax, gamNow);
+            // 1.71.1: „gotowy” przy rel.endGamma − 1°, albo gdy tor przestał rosnąć (lot 26.12 20:02: GSR doszedł do 8,5° na 31 km
+            // i tor zaczął maleć – komunikat nie przyszedł wcale), albo po 45 s
+            if (relEnd && !relReady && double.IsNaN(relSepUT) && (gamNow >= Tun.D("rel.endGamma") - 1 || (relGamMax > 3 && gamNow < relGamMax - 0.3) || nowUT - relEndUT > 45))
             {
+                SkipDummyStage();
                 relReady = true; relReadyUT = nowUT;
                 string msg = "ZRZUT: gotowy do zwolnienia – Mach " + M.ToString("F2", Inv) + ", " + (hAsl / 1000).ToString("F1", Inv) + " km, q " + q.ToString("F0", Inv) + " kPa, tor " + gamNow.ToString("F0", Inv) + "° w górę, kurs " + hdg.ToString("F1", Inv) + "°";
                 FlightLogger.Event(msg + " (orbita " + inc.ToString("0.#", Inv) + "°)" + (relNext.Length > 0 ? " – po zwolnieniu sam: ДОМОЙ nosiciela, przełączenie na rakietę i program „" + relNext + "”" : ""));
@@ -347,7 +351,9 @@ namespace RSSBalancer
                     try { GamePersistence.SaveGame("przed_zwolnieniem", HighLogic.SaveFolder, SaveMode.OVERWRITE); FlightLogger.Event("Zapis gry: przed_zwolnieniem (wczytanie: Alt+F9)"); }
                     catch (Exception e) { FlightLogger.Event("Zapis gry nie wyszedł: " + e.Message); }
             }
-            if (relEnd && relParts > 0 && vessel.parts.Count < relParts && double.IsNaN(relSepUT))
+            // 1.71.1: zwolnienie wykrywane w każdej chwili rozpędzania (lot 26.12 20:18: spacja przy Mach 6,00 o 0,2 s przed końcem
+            // rozpędzania – nic się nie stało, bo czekałem dopiero od podciągania)
+            if (relParts > 0 && vessel.parts.Count < relParts && double.IsNaN(relSepUT))
             {
                 // 1.70.1: zwolnienie wykryte – rakieta leży na grzbiecie: nosiciel przy pełnym ciągu i torze w górę wjechałby w nią
                 // (zaczep daje jej ~0,1 m/s). Gaz jałowy i lekkie zniżanie – rakieta (opór ~0,7 m/s²) zostaje z przodu i wyżej.
@@ -406,7 +412,30 @@ namespace RSSBalancer
         }
 
         private double relT = double.NaN, relVs, relHt = double.NaN, relDht, relEndUT, relReadyUT, relSepUT = double.NaN; private bool relEnd; private int relParts;
-        private string relNext = "";   // 1.71: program rakiety po zwolnieniu (klucz programu nosiciela „afterRelease”)
+        private string relNext = ""; private double relGamMax = -90;
+
+        /// <summary>1.71.1: następny stage nosiciela bez rozdzielaczy, w którym są tylko już pracujące silniki (GSR 4: stage 6 –
+        /// silniki włączone przez autopilot przy starcie), odpalany od razu – żeby pierwsza spacja zwalniała rakietę. W lotach 26.12
+        /// pierwsza spacja dawała tylko „STAGE 6”, zwolnienie dopiero druga.</summary>
+        private void SkipDummyStage()
+        {
+            int next = vessel.currentStage - 1;
+            if (next < 0) return;
+            bool any = false;
+            foreach (Part p in vessel.parts)
+            {
+                if (p.inverseStage != next) continue;
+                any = true;
+                foreach (PartModule m in p.Modules)
+                {
+                    if (m is ModuleEngines) { if (!((ModuleEngines)m).EngineIgnited) return; }
+                    else if (m is IStageSeparator || m is ModuleDecouple || m is ModuleAnchoredDecoupler || m is ModuleParachute || m is ModuleDockingNode) return;
+                }
+            }
+            if (!any) return;
+            StageManager.ActivateNextStage();
+            FlightLogger.Event("Zwolnienie: stage " + next + " (same pracujące silniki) odpalony od razu – teraz jedna SPACJA = zwolnienie");
+        }   // 1.71: program rakiety po zwolnieniu (klucz programu nosiciela „afterRelease”)
 
         /// <summary>1.71: po wykryciu zwolnienia – nosiciel sam ДОМОЙ (zniżanie, gaz do prędkości powrotu: odchodzi od rakiety), okno
         /// przełącza na odczepiony statek i od razu uruchamia na nim program relNext. Lot 26.12 18:41: od zwolnienia do startu programu
