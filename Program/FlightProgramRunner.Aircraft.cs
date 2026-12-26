@@ -303,7 +303,9 @@ namespace RSSBalancer
             double rho = Math.Max(0.05, vessel.atmDensity);
             VehicleProfile vp = VehicleProfile.Current;
             double easT = vp.patSpeedK * vSt;
-            SetF(ap, "SpeedTarget", easT * Math.Sqrt(1.225 / rho));
+            // 1.69.2: do oddania sterowania autopilotowi kręgu pełny ciąg – automat prędkości ścinał przepustnicę do 22–40 % już
+            // przy oderwaniu, gdy EAS przekroczyła prędkość kręgu (GSR 4 26.12, też GSR 1, Tu-95KM, MiG-105)
+            SetF(ap, "SpeedTarget", patAirborne ? easT * Math.Sqrt(1.225 / rho) : 1000.0);
 
             if (!patAirborne)
             {
@@ -512,7 +514,12 @@ namespace RSSBalancer
         private void SteerFbw(FlightCtrlState s)
         {
             if ((patternOn || (approachOn && VehicleProfile.Current.powered)) && VehicleProfile.Current.thrustLineFix) ThrustLineFix();
-            if (double.IsNaN(steerHdg) || vessel == null || !vessel.Landed) { lastYawHdg = double.NaN; return; }
+            // 1.69.2: GSR 4 (110 t) 26.12 02:24/02:29 – po pierwszym podskoku (koła w powietrzu na 1–2 m) sterowanie przechodziło
+            // na MechJeba (kurs → przechylenie, pochylenie ~0,1), po dotknięciu z powrotem na nasz FBW: kangur 7–10 razy, przechył
+            // do 21° i kile na końcach skrzydeł o pas. Teraz przy starcie FBW trzyma pochylenie i skrzydła poziomo aż do 15 m.
+            bool lowTakeoff = takeoffRoll && patternOn && vessel != null && !double.IsNaN(steerHdg) && (vessel.Landed || vessel.radarAltitude < 15);
+            if (lowTakeoff && !vessel.Landed) { lastYawHdg = double.NaN; TakeoffAttitude(s, (Vector3d)vessel.ReferenceTransform.up, (vessel.CoMD - vessel.mainBody.position).normalized); return; }
+            if (double.IsNaN(steerHdg) || vessel == null || !vessel.Landed) { lastYawHdg = double.NaN; rotLimit = 0.4; return; }
             Vector3d up = (vessel.CoMD - vessel.mainBody.position).normalized;
             Vector3d north = Vector3d.Exclude(up, vessel.mainBody.transform.up).normalized, east = Vector3d.Cross(up, north).normalized;
             Vector3d fwd = (Vector3d)vessel.ReferenceTransform.up;
@@ -535,41 +542,54 @@ namespace RSSBalancer
             // po przyziemieniu: elewony lekko w dół dopiero po opuszczeniu nosa (< ~290 km/h). Lot 23:23: −0,5 od razu przy
             // 400 km/h mocno docisnął przednie koło („taczka”) – przy 330 km/h Buranem zarzuciło o 95° w lewo.
             if (rolloutNoseDown && vessel.srfSpeed > 15 && vessel.srfSpeed < 80) s.pitch = -0.15f;
-            if (takeoffRoll && patternOn)
+            if (takeoffRoll && patternOn) TakeoffAttitude(s, fwd, up);
+        }
+
+        private double rotLimit = 0.4, lastBank = double.NaN;
+
+        /// <summary>Rozbieg i oderwanie (do 15 m): pochylenie (postawa / obrót do rotDeg) i od połowy prędkości obrotu skrzydła poziomo.</summary>
+        private void TakeoffAttitude(FlightCtrlState s, Vector3d fwd, Vector3d up)
+        {
+            double pitchDeg = Math.Asin(Math.Max(-1, Math.Min(1, Vector3d.Dot(fwd, up)))) * 180 / Math.PI;
+            double dt = Math.Max(0.005, TimeWarp.fixedDeltaTime);
+            double rate = double.IsNaN(lastPitch) ? 0 : (pitchDeg - lastPitch) / dt;   // °/s, + = nos w górę
+            lastPitch = pitchDeg;
+            fbwPitchRate = 0.8 * fbwPitchRate + 0.2 * rate;
+            double easR = Math.Sqrt(2 * vessel.dynamicPressurekPa * 1000 / 1.225);
+            double vrR = VehicleProfile.Current.vrK * VehicleProfile.Current.StallEas(vessel.totalMass);
+            if (!takeoffRotate)
             {
-                double pitchDeg = Math.Asin(Math.Max(-1, Math.Min(1, Vector3d.Dot(fwd, up)))) * 180 / Math.PI;
-                double dt = Math.Max(0.005, TimeWarp.fixedDeltaTime);
-                double rate = double.IsNaN(lastPitch) ? 0 : (pitchDeg - lastPitch) / dt;   // °/s, + = nos w górę
-                lastPitch = pitchDeg;
-                fbwPitchRate = 0.8 * fbwPitchRate + 0.2 * rate;
-                if (!takeoffRotate)
-                {
-                    rotTarget = double.NaN;
-                    // MiG-105 23.12 17:15: na pasie nos −21° (podwozie), FBW trzymał ster wysokości +0,5 od 0 m/s, a MechJeb
-                    // przechylał lotkami ±1 przy 5 m/s. Przy małej prędkości stery nic nie dają poza bujaniem – neutralnie,
-                    // trzymanie nosa dopiero od połowy prędkości obrotu.
-                    double easR = Math.Sqrt(2 * vessel.dynamicPressurekPa * 1000 / 1.225);
-                    double vrR = VehicleProfile.Current.vrK * VehicleProfile.Current.StallEas(vessel.totalMass);
-                    if (easR < 0.5 * vrR) { s.pitch = 0f; s.roll = 0f; if (vessel.Landed && easR < 15) groundPitch = pitchDeg; }   // postawa na kołach
-                    else
-                    {
-                        // trzymanie postawy z postoju, nie 0,5°: MiG-105 stoi z nosem +6°, a dociskanie do 0,5° (ster −0,15 przy
-                        // 55 m/s) przeciążyło przednie koła – „taczka”, zarzucenie na kursie i przechył przy samoczynnym oderwaniu
-                        // (lot 23.12 18:55). OK-GLI stoi ~0° – dla niego cel zostaje 0,5°.
-                        double tgt = Math.Max(0.5, double.IsNaN(groundPitch) ? 0.5 : groundPitch);
-                        s.pitch = Mathf.Clamp((float)((tgt - pitchDeg) * 0.25 - rate * 0.05), -0.15f, 0.5f);
-                    }
-                }
-                else
-                {
-                    // cel rośnie od bieżącego kąta o 1,5°/s do 7°; PD z tłumieniem prędkości kątowej, przy ziemi nos najwyżej lekko w dół
-                    if (double.IsNaN(rotTarget)) rotTarget = Math.Max(0.5, pitchDeg);
-                    // obrót szybciej (3°/s) – Buran ma zejść z pasa zdecydowanie, zanim zacznie podskakiwać na podwoziu
-                    rotTarget = Math.Min(VehicleProfile.Current.rotDeg, rotTarget + 3.0 * dt);
-                    float lo = vessel.Landed || vessel.radarAltitude < 15 ? -0.08f : -0.25f;
-                    s.pitch = Mathf.Clamp((float)((rotTarget - pitchDeg) * 0.06 - rate * 0.10), lo, 0.4f);
-                }
+                rotTarget = double.NaN; rotLimit = 0.4;
+                // MiG-105 23.12 17:15: na pasie nos −21° (podwozie), FBW trzymał ster wysokości +0,5 od 0 m/s, a MechJeb
+                // przechylał lotkami ±1 przy 5 m/s. Przy małej prędkości stery nic nie dają poza bujaniem – neutralnie,
+                // trzymanie nosa dopiero od połowy prędkości obrotu.
+                if (easR < 0.5 * vrR) { s.pitch = 0f; s.roll = 0f; lastBank = double.NaN; if (vessel.Landed && easR < 15) groundPitch = pitchDeg; return; }   // postawa na kołach
+                // trzymanie postawy z postoju, nie 0,5°: MiG-105 stoi z nosem +6°, a dociskanie do 0,5° (ster −0,15 przy
+                // 55 m/s) przeciążyło przednie koła – „taczka”, zarzucenie na kursie i przechył przy samoczynnym oderwaniu
+                // (lot 23.12 18:55). OK-GLI stoi ~0° – dla niego cel zostaje 0,5°.
+                double tgt = Math.Max(0.5, double.IsNaN(groundPitch) ? 0.5 : groundPitch);
+                s.pitch = Mathf.Clamp((float)((tgt - pitchDeg) * 0.25 - rate * 0.05), -0.15f, 0.5f);
             }
+            else
+            {
+                // cel rośnie od bieżącego kąta o 3°/s do rotDeg; PD z tłumieniem prędkości kątowej, przy ziemi nos najwyżej lekko w dół
+                if (double.IsNaN(rotTarget)) rotTarget = Math.Max(0.5, pitchDeg);
+                rotTarget = Math.Min(VehicleProfile.Current.rotDeg, rotTarget + 3.0 * dt);
+                // 1.69.2: GSR 4 (110 t, z rakietą i MiG-iem) przy sterze 0,4 nie podniósł nosa ponad 2,5° – oderwał się płasko przy
+                // 147 m/s. Gdy nos stoi (< 1°/s) mimo uchybu > 1,5°, granica rośnie 0,3/s do pełnego steru; Buran/MiG/Tu-95
+                // obracają się szybciej niż 1°/s, więc u nich zostaje 0,4.
+                if (rotTarget - pitchDeg > 1.5 && rate < 1.0) rotLimit = Math.Min(1.0, rotLimit + 0.3 * dt);
+                else if (pitchDeg > rotTarget - 0.5) rotLimit = Math.Max(0.4, rotLimit - 0.5 * dt);
+                float lo = vessel.Landed || vessel.radarAltitude < 15 ? -0.08f : -0.25f;
+                s.pitch = Mathf.Clamp((float)((rotTarget - pitchDeg) * 0.06 - rate * 0.10), lo, (float)rotLimit);
+            }
+            // skrzydła poziomo (zamiast „kurs → przechylenie” MechJeba): na kołach i tuż nad pasem przechył kładzie końcówki
+            // skrzydeł na pas (GSR 4: kile na końcach skrzydeł zniszczone przy przechyle 5–21°). Kurs trzyma przednie koło i ster kierunku.
+            Vector3d right = (Vector3d)vessel.ReferenceTransform.right;
+            double bank = -Math.Asin(Math.Max(-1, Math.Min(1, Vector3d.Dot(right, up)))) * 180 / Math.PI;   // + = prawe skrzydło w dół (jak FlapsControl.Bank)
+            double bRate = double.IsNaN(lastBank) ? 0 : (bank - lastBank) / dt;
+            lastBank = bank;
+            s.roll = Mathf.Clamp((float)(-bank * 0.06 - bRate * 0.03), -0.6f, 0.6f);   // roll + = w prawo (prawe skrzydło w dół)
         }
 
         /// <summary>Kurs na punkt na osi pasa ~400 m przed nosem (koryguje też zjechanie w bok).</summary>
