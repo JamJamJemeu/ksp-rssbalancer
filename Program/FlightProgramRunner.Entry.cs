@@ -280,8 +280,36 @@ namespace RSSBalancer
             }
         }
 
+        private bool AnyEngineLit()
+        {
+            foreach (Part p in vessel.parts)
+                foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
+                    if (e.EngineIgnited && !e.flameout) return true;
+            return false;
+        }
+
+        private double nextClimbLog;
         private void HoldAttitude()
         {
+            if (holdMode == Hold.Climb)
+            {
+                // kąt toru i kurs względem powierzchni; nos = min(najwyżej, tor + q·α/q), zmiana ≤ 2°/s
+                Vector3d upv = (vessel.CoMD - vessel.mainBody.position).normalized, sv = vessel.srf_velocity;
+                double V = Math.Max(1, sv.magnitude), gam = Math.Asin(Math.Max(-1, Math.Min(1, Vector3d.Dot(sv, upv) / V))) * 180 / Math.PI;
+                Vector3d north = Vector3d.Exclude(upv, vessel.mainBody.transform.up).normalized, east = Vector3d.Cross(upv, north).normalized;
+                double hdgV = (Math.Atan2(Vector3d.Dot(sv, east), Vector3d.Dot(sv, north)) * 180 / Math.PI + 360) % 360;
+                double qPa = Math.Max(1, vessel.dynamicPressurekPa * 1000);
+                double want = Math.Min(climbMax, gam + climbQa / qPa * 180 / Math.PI);
+                if (double.IsNaN(climbCmd)) climbCmd = gam;
+                double stp = 2.0 * TimeWarp.fixedDeltaTime;
+                climbCmd += Math.Max(-stp, Math.Min(stp, want - climbCmd));
+                holdPitch = climbCmd; holdHeading = hdgV;
+                if (Planetarium.GetUniversalTime() > nextClimbLog)
+                {
+                    nextClimbLog = Planetarium.GetUniversalTime() + 5;
+                    FlightLogger.Event("Wznoszenie z powietrza: nos " + climbCmd.ToString("F1", Inv) + "°, tor " + gam.ToString("F1", Inv) + "°, α " + (climbCmd - gam).ToString("F1", Inv) + "°, q " + (qPa / 1000).ToString("F1", Inv) + " kPa, h " + (vessel.altitude / 1000).ToString("F1", Inv) + " km, V " + V.ToString("F0", Inv) + " m/s");
+                }
+            }
             if (holdMode == Hold.SrfVel && entryGuide)
             {
                 try { EntryGuidance(); } catch (Exception e) { EntryInfo = "błąd naprowadzania: " + e.Message; }
@@ -314,7 +342,7 @@ namespace RSSBalancer
                 ParameterInfo[] ps = m.GetParameters();
                 if (ps.Length < 3) continue;
                 object[] args = null;
-                if (holdMode == Hold.SurfaceNorth && ps.Length >= 4 && ps[0].ParameterType == typeof(double) && ps[1].ParameterType == typeof(double) && ps[2].ParameterType == typeof(double))
+                if ((holdMode == Hold.SurfaceNorth || holdMode == Hold.Climb) && ps.Length >= 4 && ps[0].ParameterType == typeof(double) && ps[1].ParameterType == typeof(double) && ps[2].ParameterType == typeof(double))
                 {
                     args = new object[ps.Length];
                     args[0] = holdHeading; args[1] = holdPitch; args[2] = 0.0; args[3] = this;

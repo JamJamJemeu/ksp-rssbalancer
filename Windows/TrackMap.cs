@@ -98,6 +98,7 @@ namespace RSSBalancer
         {
             Load();
             if (!P.Show || FlightGlobals.ActiveVessel == null) return;
+            if (P.Minimized) return;                     // 1.71: zwinięte do paska (WindowTray)
             if (Hud.Hidden && !BalancerSettings.TelemetryOnF2) return;
             TelemetryWindow.EnsureSkin();
             if (!styled) MakeStyles();
@@ -526,6 +527,7 @@ namespace RSSBalancer
                 Event.current.Use();
             }
 
+            P.MinButton(W);                  // 1.71: zwinięcie do paska okien
             GUI.DragWindow(new Rect(0, 0, W, 40));
         }
 

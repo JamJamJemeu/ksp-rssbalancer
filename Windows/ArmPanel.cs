@@ -644,6 +644,7 @@ namespace RSSBalancer
         {
             Vessel v = FlightGlobals.ActiveVessel;
             if (!P.Show || v == null || joints.Count == 0) return;
+            if (P.Minimized) return;                     // 1.71: zwinięte do paska (WindowTray)
             if (Hud.Hidden && !BalancerSettings.TelemetryOnF2) return;
             TelemetryWindow.EnsureSkin();
             if (!styled) MakeStyles();
@@ -752,6 +753,7 @@ namespace RSSBalancer
             string l2 = L("СХВАТ ", "CHWYTAK ") + gs + "   Д " + (double.IsNaN(hitDist) ? "—" : hitDist.ToString("0.00", Inv) + " М") + "   " + L("ЗАМКИ ", "ZAMKI ") + (allLocked ? L("ВКЛ", "WŁ") : L("СНЯТЫ", "ZDJĘTE"));
             PanelArt.Status(new Rect(32, 510, 548, 44), l1.ToUpperInvariant(), l2.ToUpperInvariant());
             BerthButton(new Rect(588, 516, 80, 32));
+            P.MinButton(W);                  // 1.71: zwinięcie do paska okien
             GUI.DragWindow(new Rect(0, 0, W, 12));
         }
 
@@ -882,6 +884,7 @@ namespace RSSBalancer
             string l2 = L("СХВАТ ", "CHWYTAK ") + gs + "   Д " + (double.IsNaN(hitDist) ? "—" : hitDist.ToString("0.00", Inv) + " М") + "   " + L("ЗАМКИ ", "ZAMKI ") + (allLocked ? L("ВКЛ", "WŁ") : L("СНЯТЫ", "ZDJĘTE"));
             Ap28Skin.Status(new Rect(26, py + 10, 560, 44), (l1 + "\n" + l2).ToUpperInvariant());
             BerthButton(new Rect(594, py + 16, 82, 32));
+            P.MinButton(W);                  // 1.71: zwinięcie do paska okien
             GUI.DragWindow(new Rect(0, 0, W, 10));
         }
 

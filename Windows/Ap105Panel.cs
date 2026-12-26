@@ -314,6 +314,7 @@ namespace RSSBalancer
         {
             Vessel v = FlightGlobals.ActiveVessel;
             if (!Show || v == null) return;
+            if (P.Minimized) return;                     // 1.71: zwinięte do paska (WindowTray)
             if (Hud.Hidden && !BalancerSettings.TelemetryOnF2) return;
             TelemetryWindow.EnsureSkin();
             P.Scale = scale;
@@ -475,6 +476,7 @@ namespace RSSBalancer
             if (SovietSkin.Grip != null) GUI.DrawTexture(grip, SovietSkin.Grip);
             if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && grip.Contains(Event.current.mousePosition))
             { resizing = true; Event.current.Use(); }
+            P.MinButton(W);                  // 1.71: zwinięcie do paska okien
             GUI.DragWindow(new Rect(0, 0, W, 10));
         }
 

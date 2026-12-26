@@ -344,6 +344,21 @@ namespace RSSBalancer
             return best;
         }
 
+        /// <summary>1.71: stan prowadzenia MechJeba („Stable Guidance…”, „Guidance not converged”…) – do dziennika.</summary>
+        private string AscentStatus()
+        {
+            try
+            {
+                object core = Core(); object st = core != null ? Module(core, "MechJebModuleAscentSettings") : null;
+                PropertyInfo ap = st != null ? st.GetType().GetProperty("AscentAutopilot", Flags) : null;
+                object a = ap != null ? ap.GetValue(st, null) : null;
+                if (a == null) return "?";
+                FieldInfo f = a.GetType().GetField("Status", Flags);
+                return f != null ? (f.GetValue(a) as string ?? "") : "?";
+            }
+            catch { return "?"; }
+        }
+
         private void AutoOrbitTick()
         {
             CelestialBody b = vessel.mainBody; Orbit o = vessel.orbit;
@@ -352,7 +367,7 @@ namespace RSSBalancer
             if (aoPhase == AO.Ascent)
             {
                 AutoOrbitInfo = "wznoszenie: apogeum " + (o.ApA / 1000).ToString("F0", Inv) + " km, perygeum " + (o.PeA / 1000).ToString("F0", Inv) + " km, cel " + aoAlt.ToString("F0", Inv) + " km";
-                if (now > nextAoLog) { nextAoLog = now + 20; FlightLogger.Event("Start na orbitę: " + AutoOrbitInfo); }
+                if (now > nextAoLog) { nextAoLog = now + 20; FlightLogger.Event("Start na orbitę: " + AutoOrbitInfo + " | MechJeb: " + AscentStatus()); }
                 // Stage o czasie (np. wieża SAS T+114 s, owiewka T+157 s – MechJeb ich nie odpali, bo nic się wtedy nie wypala).
                 // Odpala tylko, gdy NASTĘPNY stage to dokładnie ten z listy – jeśli już poszedł (MechJeb, ręcznie), pomija.
                 StageEventsTick();

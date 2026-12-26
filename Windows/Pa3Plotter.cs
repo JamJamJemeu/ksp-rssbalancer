@@ -77,6 +77,7 @@ namespace RSSBalancer
         private void OnGUI()
         {
             if (!HighLogic.LoadedSceneIsFlight || !Show || FlightGlobals.ActiveVessel == null || Hud.Hidden) return;
+            if (P.Minimized) return;                     // 1.71: zwinięte do paska (WindowTray)
             if (lbl == null)
             {
                 lbl = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, wordWrap = false, padding = new RectOffset(0, 0, 0, 0) };
@@ -241,6 +242,7 @@ namespace RSSBalancer
             if (GUILayout.Button("СБР", btn, GUILayout.Width(40))) track.Clear();
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
+            P.MinButton(470);                  // 1.71: zwinięcie do paska okien
             GUI.DragWindow(new Rect(0, 0, 10000, 22));
         }
 

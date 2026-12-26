@@ -173,7 +173,7 @@ namespace RSSBalancer
             object ap = Airplane();
             if (ap == null) { LastMessage += "\nMechJeb: brak Aircraft Autopilot."; return; }
             ReleaseAttitude();
-            patRelease = mode == "release"; relReady = false; relClimb = false; relLog = 0; relT = double.NaN; relSepUT = double.NaN; relParts = 0; relEnd = false;
+            patRelease = mode == "release"; relNext = patRelease && Running != null && Running.node != null ? NoComment(Running.node.GetValue("afterRelease")) : ""; relReady = false; relClimb = false; relLog = 0; relT = double.NaN; relSepUT = double.NaN; relParts = 0; relEnd = false;
             patTakeoffOnly = mode == "takeoff" || patRelease; patJoin = mode == "join" && !vessel.Landed; TakeoffDone = false;
             // kierunek startu = kierunek pasa najbliższy kursowi nosa; lądujemy w tym samym kierunku (próg „za plecami”).
             // W locie (dołączenie): kierunek pasa najbliższy kursowi lotu.
@@ -329,10 +329,19 @@ namespace RSSBalancer
             double vsT;
             if (!relEnd && (M >= relMach || hAsl >= relAlt))
             {
-                relEnd = true; relEndUT = nowUT; relReady = true; relParts = vessel.parts.Count; relSepUT = double.NaN;
-                string msg = "ZRZUT: gotowy do zwolnienia – Mach " + M.ToString("F2", Inv) + ", " + (hAsl / 1000).ToString("F1", Inv) + " km, q " + q.ToString("F0", Inv) + " kPa, kurs " + hdg.ToString("F1", Inv) + "° (orbita " + inc.ToString("0.#", Inv) + "°)";
-                FlightLogger.Event(msg + " – tor " + Tun.D("rel.endGamma").ToString("0", Inv) + "° w górę");
-                ScreenMessages.PostScreenMessage(msg, 15f, ScreenMessageStyle.UPPER_CENTER);
+                // 1.71: koniec rozpędzania → podciągnięcie ze stałym tempem rel.pullRate (°/s toru). Lot 26.12 18:41: tor „10°” zmieniał się
+                // ograniczeniem 2 m/s² prędkości pionowej – przy zwolnieniu był 0,7°, a rakieta przy Mach 6 i 40 kPa z ograniczeniem kąta
+                // natarcia (q·α) nie mogła się wznieść (model tools/gsr_model/air2.py: spada z 27,7 km przy każdym ograniczeniu).
+                relEnd = true; relEndUT = nowUT; relParts = vessel.parts.Count; relSepUT = double.NaN;
+                FlightLogger.Event("Rozpędzanie: koniec (Mach " + M.ToString("F2", Inv) + ", " + (hAsl / 1000).ToString("F1", Inv) + " km) – podciąganie do " + Tun.D("rel.endGamma").ToString("0", Inv) + "° toru, " + Tun.D("rel.pullRate").ToString("0.##", Inv) + "°/s");
+            }
+            double gamNow = Math.Asin(Math.Max(-1, Math.Min(1, vessel.verticalSpeed / V))) * 180 / Math.PI;
+            if (relEnd && !relReady && double.IsNaN(relSepUT) && (gamNow >= Tun.D("rel.endGamma") - 1 || nowUT - relEndUT > 90))
+            {
+                relReady = true; relReadyUT = nowUT;
+                string msg = "ZRZUT: gotowy do zwolnienia – Mach " + M.ToString("F2", Inv) + ", " + (hAsl / 1000).ToString("F1", Inv) + " km, q " + q.ToString("F0", Inv) + " kPa, tor " + gamNow.ToString("F0", Inv) + "° w górę, kurs " + hdg.ToString("F1", Inv) + "°";
+                FlightLogger.Event(msg + " (orbita " + inc.ToString("0.#", Inv) + "°)" + (relNext.Length > 0 ? " – po zwolnieniu sam: ДОМОЙ nosiciela, przełączenie na rakietę i program „" + relNext + "”" : ""));
+                ScreenMessages.PostScreenMessage(msg + (relNext.Length > 0 ? "\nSPACJA = zwolnienie (dalej samo)" : ""), 15f, ScreenMessageStyle.UPPER_CENTER);
                 if (TimeWarp.CurrentRateIndex > 0) TimeWarp.SetRate(0, true);
                 if (Tun.D("rel.save") > 0.5)
                     try { GamePersistence.SaveGame("przed_zwolnieniem", HighLogic.SaveFolder, SaveMode.OVERWRITE); FlightLogger.Event("Zapis gry: przed_zwolnieniem (wczytanie: Alt+F9)"); }
@@ -343,6 +352,7 @@ namespace RSSBalancer
                 // 1.70.1: zwolnienie wykryte – rakieta leży na grzbiecie: nosiciel przy pełnym ciągu i torze w górę wjechałby w nią
                 // (zaczep daje jej ~0,1 m/s). Gaz jałowy i lekkie zniżanie – rakieta (opór ~0,7 m/s²) zostaje z przodu i wyżej.
                 relSepUT = nowUT;
+                if (relNext.Length > 0 && AutoAfterRelease()) return;
                 FlightLogger.Event("Zwolnienie wykryte (" + (relParts - vessel.parts.Count) + " części mniej) – nosiciel: gaz jałowy, zniżanie " + Tun.D("rel.sepVs").ToString("0", Inv) + " m/s przez " + Tun.D("rel.sepTime").ToString("0", Inv) + " s, odejście od rakiety");
                 ScreenMessages.PostScreenMessage("Nosiciel odchodzi od rakiety (gaz jałowy, zniżanie)", 6f, ScreenMessageStyle.UPPER_CENTER);
             }
@@ -366,7 +376,7 @@ namespace RSSBalancer
             {
                 // tor w górę; gdy q spadnie do 60 % zadanego (albo po 90 s) – trzymanie wysokości
                 vsT = V * Math.Sin(Tun.D("rel.endGamma") * Math.PI / 180);
-                if (q < 0.6 * qT || nowUT - relEndUT > Tun.D("rel.endTime"))
+                if (relReady && nowUT - relReadyUT > Tun.D("rel.endTime"))
                 {
                     SetF(ap, "AltitudeTarget", hAsl); SetF(ap, "VertSpeedTarget", 20.0); Call(ap, "EnableAltitudeHold");
                     patternOn = false; TakeoffDone = true; patternPhase = "";
@@ -387,6 +397,7 @@ namespace RSSBalancer
             }
             // łagodne zmiany zadanej prędkości pionowej (zmiana toru najwyżej ~0,25°/s, 0,5–2 m/s²)
             double rate = Math.Max(0.5, Math.Min(2.0, V * 0.004));
+            if (relEnd) rate = Math.Max(rate, V * Tun.D("rel.pullRate") * Math.PI / 180);   // 1.71: podciągnięcie – tempo toru, nie 2 m/s²
             relVs += Math.Max(-rate * dt, Math.Min(rate * dt, vsT - relVs));
             SetF(ap, "VertSpeedTarget", relVs);
             patternPhase = (relEnd ? "zwolnienie: tor w górę" : "rozpędzanie") + ", Mach " + M.ToString("F2", Inv) + ", " + (hAsl / 1000).ToString("F1", Inv) + " km, q " + q.ToString("F0", Inv) + "/" + qT.ToString("F0", Inv) +
@@ -394,7 +405,31 @@ namespace RSSBalancer
             if (nowUT > relLog) { relLog = nowUT + 20; FlightLogger.Event(patternPhase); }
         }
 
-        private double relT = double.NaN, relVs, relHt = double.NaN, relDht, relEndUT, relSepUT = double.NaN; private bool relEnd; private int relParts;
+        private double relT = double.NaN, relVs, relHt = double.NaN, relDht, relEndUT, relReadyUT, relSepUT = double.NaN; private bool relEnd; private int relParts;
+        private string relNext = "";   // 1.71: program rakiety po zwolnieniu (klucz programu nosiciela „afterRelease”)
+
+        /// <summary>1.71: po wykryciu zwolnienia – nosiciel sam ДОМОЙ (zniżanie, gaz do prędkości powrotu: odchodzi od rakiety), okno
+        /// przełącza na odczepiony statek i od razu uruchamia na nim program relNext. Lot 26.12 18:41: od zwolnienia do startu programu
+        /// rakiety minęło ~18 s – bez sterowania i ciągu rakieta przy Mach 6 obróciła się tyłem (kąt natarcia 140°).</summary>
+        private static string NoComment(string v) { if (v == null) return ""; int c = v.IndexOf("//"); return (c >= 0 ? v.Substring(0, c) : v).Trim(); }
+
+        private bool AutoAfterRelease()
+        {
+            HomeReturn hr = HomeReturn.Instance;
+            if (hr == null || Airports.Selected == null) { FlightLogger.Event("Po zwolnieniu: brak lotniska/ДОМОЙ – nosiciel odchodzi sam, program rakiety uruchom ręcznie"); return false; }
+            Vessel carrier = vessel;
+            patternOn = false; TakeoffDone = true; patternPhase = "";
+            string e = hr.Begin(carrier, Airports.Selected);
+            if (e.Length > 0) { patternOn = true; FlightLogger.Event("Po zwolnieniu: ДОМОЙ nie ruszył (" + e + ")"); return false; }
+            string diag;
+            Vessel other = HomeReturn.NearestOther(carrier, 25000, out diag);
+            FlightLogger.Event("Po zwolnieniu: ДОМОЙ nosiciela; kandydaci: " + diag);
+            if (other == null) { ScreenMessages.PostScreenMessage("Po zwolnieniu: nie znalazłem rakiety – przełącz [ ] i uruchom program sam", 8f, ScreenMessageStyle.UPPER_CENTER, Color.yellow); return true; }
+            hr.AfterSwitchProgram = relNext;
+            hr.RequestSwitch(other);
+            ScreenMessages.PostScreenMessage("Nosiciel wraca – przełączam na " + other.vesselName + " i uruchamiam „" + relNext + "”", 6f, ScreenMessageStyle.UPPER_CENTER, Color.green);
+            return true;
+        }
 
         /// <summary>Wysokość [m n.p.m.], na której gęstość powietrza (bieżąca planeta, standardowa temperatura) wynosi rhoT; bisekcja 0–80 km.</summary>
         private double HeightForDensity(double rhoT)

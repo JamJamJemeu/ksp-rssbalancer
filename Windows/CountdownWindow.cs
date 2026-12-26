@@ -31,6 +31,7 @@ namespace RSSBalancer
         {
             FlightProgramRunner run = FlightProgramRunner.Instance;
             if (!P.Show || run == null || !run.Active || FlightGlobals.ActiveVessel == null) return;
+            if (P.Minimized) return;                     // 1.71: zwinięte do paska (WindowTray)
             if (Hud.Hidden && !BalancerSettings.TelemetryOnF2) return;
             TelemetryWindow.EnsureSkin();
             if (!styled) MakeStyles();
@@ -140,6 +141,7 @@ namespace RSSBalancer
             GUI.DrawTexture(amb, SovietSkin.AmberOverlay);
             GUI.DrawTexture(new Rect(amb.x + 4, amb.y + 4, amb.width - 8, amb.height - 8), SovietSkin.Glare);
 
+            P.MinButton(W);                  // 1.71: zwinięcie do paska okien
             GUI.DragWindow(new Rect(0, 0, W, 44));
         }
 

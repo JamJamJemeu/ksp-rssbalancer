@@ -43,6 +43,7 @@ namespace RSSBalancer
         {
             Load();
             if (!P.Show || !HighLogic.LoadedSceneIsFlight || FlightGlobals.ActiveVessel == null || Hud.Hidden) return;
+            if (P.Minimized) return;                     // 1.71: zwinięte do paska (WindowTray)
             TelemetryWindow.EnsureSkin();
             if (!styled) MakeStyles();
             if (sWin == null) sWin = new GUIStyle();
@@ -149,6 +150,7 @@ namespace RSSBalancer
             y = grp.yMax + 10;
             Drum(new Rect(28, y, 112, 34), agl < 100000 ? agl.ToString("0", Inv) : "-----", "ВЫС. НАД ЗЕМЛЕЙ, М");
             if (GUI.Button(new Rect(156, y, 116, 34), knots ? "ЕД. УЗ" : "ЕД. КМ/Ч", sBtn)) { knots = !knots; Save(); }
+            P.MinButton(W);                  // 1.71: zwinięcie do paska okien
             GUI.DragWindow(new Rect(0, 0, W, H));
         }
 

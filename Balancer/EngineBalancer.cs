@@ -26,6 +26,8 @@ namespace RSSBalancer
         private static readonly string[] Tabs = { "Statek", "Grupy", "Rakiety", "Misja", "Program", "Presety", "MechJeb", "Ustawienia" };
 
         private static bool show = false;
+        // 1.71: zwijanie okna do paska okien (WindowTray) – położenie okno pamięta samo, tu tylko stan „zwinięte”
+        private static readonly WindowPrefs MinPrefs = new WindowPrefs("Engine Balancer", "balancer_win.cfg", new Rect(0, 0, 10, 10), true) { IsOpen = () => show };
         private static int tab = 0;
         private const float WinW = 440f, WinMinH = 600f;
         private static Rect window = new Rect(300f, 120f, WinW, WinMinH);
@@ -132,7 +134,7 @@ namespace RSSBalancer
 
         private void OnGUI()
         {
-            if (!show || Hud.Hidden) { SetLock(false); return; }
+            if (!show || Hud.Hidden || MinPrefs.Minimized) { SetLock(false); return; }
 
             float sc = Mathf.Clamp(BalancerSettings.WindowScale, 0.6f, 1.6f);
             Matrix4x4 old = GUI.matrix;
@@ -196,6 +198,7 @@ namespace RSSBalancer
             }
             if (scaling && ev.type == EventType.MouseUp) { scaling = false; BalancerSettings.Save(); ev.Use(); }
 
+            MinPrefs.MinButton(window.width);
             GUI.DragWindow();
         }
 

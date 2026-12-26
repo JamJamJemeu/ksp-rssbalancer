@@ -197,6 +197,22 @@ namespace RSSBalancer
                 false, HighLogic.UISkin);
         }
 
+        private string progSearch = "", progFilterKey;
+        private readonly System.Collections.Generic.List<int> progFilter = new System.Collections.Generic.List<int>();
+        private string[] progFilterNames = new string[0];
+
+        /// <summary>Małe litery bez polskich znaków (wyszukiwanie programów: „zrzut” znajdzie „ZRZUT”, „lodz” – „łódź”).</summary>
+        private static string Fold(string t)
+        {
+            if (string.IsNullOrEmpty(t)) return "";
+            char[] c = t.ToLowerInvariant().ToCharArray();
+            for (int i = 0; i < c.Length; i++)
+            {
+                switch (c[i]) { case 'ą': c[i] = 'a'; break; case 'ć': c[i] = 'c'; break; case 'ę': c[i] = 'e'; break; case 'ł': c[i] = 'l'; break; case 'ń': c[i] = 'n'; break; case 'ó': c[i] = 'o'; break; case 'ś': c[i] = 's'; break; case 'ź': case 'ż': c[i] = 'z'; break; case '–': c[i] = '-'; break; }
+            }
+            return new string(c);
+        }
+
         private void DrawProgramTab()
         {
             if (!progLoaded) { FlightPrograms.Reload(); progLoaded = true; }
@@ -211,14 +227,40 @@ namespace RSSBalancer
             if (FlightPrograms.Programs.Count == 0) { GUILayout.Label("Brak programów w folderze."); EndSection(); return; }
 
             if (progNames == null || progNamesVer != FlightPrograms.Version || progNames.Length != FlightPrograms.Programs.Count)
-            { progNames = FlightPrograms.Programs.ConvertAll(x => x.name).ToArray(); progNamesVer = FlightPrograms.Version; }
+            { progNames = FlightPrograms.Programs.ConvertAll(x => x.name).ToArray(); progNamesVer = FlightPrograms.Version; progFilterKey = null; }
             string[] names = progNames;
             progSel = Mathf.Clamp(progSel, 0, names.Length - 1);
             bool busy = run != null && run.Active;
+            // 1.71: wyszukiwanie – słowa (bez wielkości liter i polskich znaków) w nazwie albo opisie programu
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Szukaj:", GUILayout.Width(50f));
+            progSearch = GUILayout.TextField(progSearch ?? "", GUILayout.MinWidth(160f));
+            if (GUILayout.Button("X", GUILayout.Width(24f))) progSearch = "";
+            GUILayout.EndHorizontal();
+            if (progFilterKey != progSearch)
+            {
+                progFilterKey = progSearch;
+                progFilter.Clear();
+                string[] words = Fold(progSearch).Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < names.Length; i++)
+                {
+                    string hay = Fold(names[i] + " " + string.Join(" ", FlightPrograms.Programs[i].description.ToArray()));
+                    bool ok = true;
+                    foreach (string w in words) if (!hay.Contains(w)) { ok = false; break; }
+                    if (ok) progFilter.Add(i);
+                }
+                progFilterNames = progFilter.ConvertAll(i => names[i]).ToArray();
+            }
             GUI.enabled = !busy;
-            progListScroll = GUILayout.BeginScrollView(progListScroll, GUILayout.Height(Mathf.Min(150f, 24f * names.Length + 6f)));
-            progSel = GUILayout.SelectionGrid(progSel, names, 1);
-            GUILayout.EndScrollView();
+            if (progFilter.Count == 0) GUILayout.Label("Brak programów pasujących do „" + progSearch + "”.");
+            else
+            {
+                int fsel = progFilter.IndexOf(progSel);
+                progListScroll = GUILayout.BeginScrollView(progListScroll, GUILayout.Height(Mathf.Min(150f, 24f * progFilter.Count + 6f)));
+                int nsel = GUILayout.SelectionGrid(fsel, progFilterNames, 1);
+                GUILayout.EndScrollView();
+                if (nsel != fsel && nsel >= 0 && nsel < progFilter.Count) progSel = progFilter[nsel];
+            }
             GUI.enabled = true;
             FlightPrograms.Program p = busy ? run.Running : FlightPrograms.Programs[progSel];
             foreach (string d in p.description) GUILayout.Label("• " + d);

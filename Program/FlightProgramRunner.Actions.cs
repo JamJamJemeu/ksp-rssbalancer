@@ -91,6 +91,15 @@ namespace RSSBalancer
                             }
                         FlightLogger.Event("Program lotu: tryb zniżania kapsuły " + (want ? "włączony" : "wyłączony") + (cnt == 0 ? " (bez zmiany)" : ""));
                     }
+                    else if (key == "stage" && val.Trim().ToLowerInvariant().StartsWith("engines"))
+                    {
+                        // 1.71: „stage = engines [najniższy stage]” – kolejne stage'e, aż zapali się jakiś silnik (osłona → RD-I);
+                        // nigdy poniżej podanego stage'a (Spiral: 2 – bez odłączenia MiG-a i spadochronu)
+                        string[] w2 = val.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                        int floor = w2.Length > 1 ? (int)Num(w2[1], 0) : 0, k = 0;
+                        while (k < 4 && vessel.currentStage - 1 >= floor && !AnyEngineLit()) { StageManager.ActivateNextStage(); k++; }
+                        FlightLogger.Event("Program lotu: stage do zapłonu – " + k + " stage'(y), silnik " + (AnyEngineLit() ? "pracuje" : "NIE pracuje") + ", stage " + vessel.currentStage);
+                    }
                     else if (key == "stage")
                     {
                         int k = (int)Num(val, 1);
@@ -147,6 +156,16 @@ namespace RSSBalancer
                     {
                         string[] w = val.ToLowerInvariant().Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
                         if (w.Length == 0 || w[0] == "off") ReleaseAttitude();
+                        else if (w[0] == "climb")
+                        {
+                            // 1.71: „orient = climb <najwyżej °> <q·α Pa·rad>” – start rakiety z powietrza: nos nad horyzontem do <najwyżej>°,
+                            // kąt natarcia najwyżej q·α / q (przy 17 kPa i 8000 → 27°, rośnie, gdy powietrze rzednie), obrót ≤ 2°/s,
+                            // kurs = kurs prędkości. Model air2.py: zwolnienie γ 10° na 34 km → orbita z zapasem ~2200 m/s;
+                            // z ograniczeniem MechJeba (2000) rakieta spada.
+                            climbMax = w.Length > 1 ? Num(w[1], 35) : 35; climbQa = w.Length > 2 ? Num(w[2], 8000) : 8000;
+                            climbCmd = double.NaN; holdMode = Hold.Climb; holdAttitude = true;
+                            FlightLogger.Event("Wznoszenie z powietrza: nos do " + climbMax.ToString("0", Inv) + "° nad horyzontem, q·α ≤ " + climbQa.ToString("0", Inv) + " Pa·rad");
+                        }
                         else if (w[0] == "srfvel")
                         {
                             // jak SmartASS „Surface prograde”: pochylenie (kąt natarcia), odchylenie, przechylenie względem wektora prędkości

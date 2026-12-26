@@ -155,6 +155,7 @@ namespace RSSBalancer
             Load();
             Vessel v = FlightGlobals.ActiveVessel;
             if (!P.Show || v == null || !has) return;
+            if (P.Minimized) return;                     // 1.71: zwinięte do paska (WindowTray)
             if (Hud.Hidden && !BalancerSettings.TelemetryOnF2) return;
             TelemetryWindow.EnsureSkin();
             if (!styled) MakeStyles();
@@ -234,6 +235,7 @@ namespace RSSBalancer
             PanelArt.Status(new Rect(272, 400, 396, 44),
                 ((tgtIsPort ? "УЗЕЛ " : "ЦЕЛЬ ") + Trunc(tgtName, 18) + "  Д " + Dist(Dr)).ToUpperInvariant(),
                 ("ω " + Signed(wx, 2) + " " + Signed(wy, 2) + " " + Signed(wz, 2) + "  " + corr).ToUpperInvariant());
+            P.MinButton(W);                  // 1.71: zwinięcie do paska okien
             GUI.DragWindow(new Rect(0, 0, W, 30));
         }
 

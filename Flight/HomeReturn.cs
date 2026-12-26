@@ -77,6 +77,21 @@ namespace RSSBalancer
         // przełączenie poza OnGUI (w Update), z ponowieniem – samo ForceSetActiveVessel z okna mogło nie zadziałać
         private Vessel switchTo; private float switchT; private int switchTries;
 
+        /// <summary>1.71: program uruchamiany na statku, na który przełączono (rakieta po zwolnieniu z nosiciela).</summary>
+        public string AfterSwitchProgram;
+
+        private void StartAfterSwitch()
+        {
+            string name = AfterSwitchProgram; AfterSwitchProgram = null;
+            if (string.IsNullOrEmpty(name)) return;
+            FlightProgramRunner run = FlightProgramRunner.Instance;
+            FlightPrograms.Program p = FlightPrograms.Programs.Find(x => string.Equals(x.name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+            if (p == null) p = FlightPrograms.Programs.Find(x => x.name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+            if (run == null || p == null) { FlightLogger.Event("Po przełączeniu: nie ma programu „" + name + "”"); ScreenMessages.PostScreenMessage("Nie znalazłem programu „" + name + "” – uruchom go sam", 8f, ScreenMessageStyle.UPPER_CENTER, Color.yellow); return; }
+            run.Begin(p);
+            FlightLogger.Event("Po przełączeniu: uruchomiony program „" + p.name + "”");
+        }
+
         public void RequestSwitch(Vessel target)
         {
             switchTo = target; switchT = Time.realtimeSinceStartup + 0.3f; switchTries = 0;
@@ -88,10 +103,13 @@ namespace RSSBalancer
             if (FlightGlobals.ActiveVessel == switchTo)
             {
                 FlightLogger.Event("ДОМОЙ: przełączono na " + switchTo.vesselName);
-                switchTo = null; return;
+                switchTo = null;
+                StartAfterSwitch();
+                return;
             }
             if (!switchTo.loaded || switchTo.state == Vessel.State.DEAD || switchTries >= 4)
             {
+                AfterSwitchProgram = null;
                 ScreenMessages.PostScreenMessage("ДОМОЙ: nie udało się przełączyć na " + switchTo.vesselName + " – użyj klawisza ] lub [", 8f, ScreenMessageStyle.UPPER_CENTER, Color.yellow);
                 FlightLogger.Event("ДОМОЙ: przełączenie na " + switchTo.vesselName + " nieudane (prób " + switchTries + ", wczytany " + switchTo.loaded + ")");
                 switchTo = null; return;

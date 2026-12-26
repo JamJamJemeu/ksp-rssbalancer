@@ -20,6 +20,9 @@ namespace RSSBalancer
         private readonly string file;
         private readonly bool defaultShow;
         private bool loaded, show, dirty;   // dirty: okno przesunięte, zapis przy puszczeniu myszy
+        private bool min;                   // 1.71: zminimalizowane do paska okien (WindowTray)
+        /// <summary>1.71: dla okien z własnym włącznikiem (nie Show) – czy okno jest otwarte (pasek pokazuje tylko otwarte).</summary>
+        public Func<bool> IsOpen;
         private ConfigNode node;
         private readonly List<KeyValuePair<string, string>> extra = new List<KeyValuePair<string, string>>();
 
@@ -45,6 +48,27 @@ namespace RSSBalancer
             set { Load(); show = value; Save(); }
         }
 
+        /// <summary>1.71: okno zwinięte do paska okien u góry ekranu (przycisk „_” w rogu okna, przywrócenie z paska).</summary>
+        public bool Minimized
+        {
+            get { Load(); return min; }
+            set { Load(); if (min == value) return; min = value; Save(); }
+        }
+
+        /// <summary>Czy okno jest otwarte (włączone), niezależnie od zwinięcia.</summary>
+        public bool Open { get { return IsOpen != null ? IsOpen() : Show; } }
+
+        private static GUIStyle minStyle;
+        /// <summary>1.71: przycisk „_” w prawym górnym rogu okna o szerokości w (współrzędne okna) – zwija okno do paska.</summary>
+        public void MinButton(float w, float y = 3f)
+        {
+            if (minStyle == null)
+            {
+                minStyle = new GUIStyle(GUI.skin.button) { fontSize = 11, fontStyle = FontStyle.Bold, padding = new RectOffset(0, 0, 0, 2), alignment = TextAnchor.MiddleCenter };
+            }
+            if (GUI.Button(new Rect(w - 22f, y, 18f, 15f), new GUIContent("_", "Zwiń do paska okien"), minStyle)) Minimized = true;
+        }
+
         /// <summary>Czy okno jest teraz na ekranie (narysowane w ostatnich klatkach).</summary>
         public bool OnScreen { get { return Time.frameCount - LastFrame <= 2; } }
 
@@ -58,6 +82,7 @@ namespace RSSBalancer
                 if (!File.Exists(FilePath)) return true;
                 node = ConfigNode.Load(FilePath);
                 if (node == null) return true;
+                min = node.GetValue("min") == "True";
                 string s = node.GetValue("show");
                 show = defaultShow ? s != "False" : s == "True";
                 float x, y;
@@ -86,6 +111,7 @@ namespace RSSBalancer
             {
                 ConfigNode n = new ConfigNode();
                 n.AddValue("show", show ? "True" : "False");
+                if (min) n.AddValue("min", "True");
                 foreach (KeyValuePair<string, string> kv in extra) n.AddValue(kv.Key, kv.Value);
                 n.AddValue("x", Rect.x.ToString(Inv)); n.AddValue("y", Rect.y.ToString(Inv));
                 Directory.CreateDirectory(Paths.PluginData);

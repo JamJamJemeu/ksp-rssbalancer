@@ -27,7 +27,8 @@ namespace RSSBalancer
         private double qMax;
         private bool holdAttitude;
         private double holdHeading, holdPitch;
-        private enum Hold { SurfaceNorth, Orbit, SrfVel, Inertial }
+        private enum Hold { SurfaceNorth, Orbit, SrfVel, Inertial, Climb }
+        private double climbMax = 35, climbQa = 8000, climbCmd = double.NaN;   // 1.71: „orient = climb” – start rakiety z powietrza
         private Hold holdMode = Hold.SurfaceNorth;
         private Vector3d holdDir = Vector3d.forward;
         private Quaternion holdRot = Quaternion.identity;
@@ -48,7 +49,35 @@ namespace RSSBalancer
         private SoyuzTemplate.Result id;
         private float nextGroups;
 
-        private void Awake() { Instance = this; }
+        private void Awake() { Instance = this; GameEvents.onVesselCreate.Add(OnVesselCreated); }
+
+        // 1.71: „za kabiną” – po rozdzieleniu w czasie programu, gdy przy aktywnym statku nie zostało nic, czym da się sterować
+        // (ModuleCommand), a nowy statek z tego rozdzielenia je ma, okno przełącza na nowy i program leci dalej na nim.
+        // Spiral: po zwolnieniu korzeniem rakiety jest I stopień – odrzut I stopnia (i potem MiG-a od II stopnia) zostawiałby
+        // gracza na pustym stopniu, a MiG z MechJebem leciałby sam, aż gra „spakuje” go 2,3 km dalej.
+        private readonly List<Vessel> splitNew = new List<Vessel>();
+        private Vessel adoptTo; private float adoptUntil;
+        private void OnVesselCreated(Vessel v) { if (v != null && Active && vessel != null) splitNew.Add(v); }
+
+        private static bool HasCommand(Vessel v)
+        {
+            if (v == null) return false;
+            foreach (Part p in v.parts) if (p.FindModuleImplementing<ModuleCommand>() != null) return true;
+            return false;
+        }
+
+        private void FollowCommandPart()
+        {
+            if (splitNew.Count == 0 || vessel == null) return;
+            splitNew.RemoveAll(x => x == null || x == vessel || x.state == Vessel.State.DEAD);
+            if (splitNew.Count == 0 || HasCommand(vessel)) { splitNew.Clear(); return; }
+            Vessel to = splitNew.Find(x => x.loaded && HasCommand(x));
+            splitNew.Clear();
+            if (to == null) return;
+            FlightLogger.Event("Program lotu: przy „" + vessel.vesselName + "” nie zostało sterowania – przełączam na „" + to.vesselName + "” (" + to.parts.Count + " części), program leci dalej");
+            adoptTo = to; adoptUntil = Time.realtimeSinceStartup + 5f;
+            try { FlightGlobals.ForceSetActiveVessel(to); } catch (Exception e) { FlightLogger.Event("Przełączenie nieudane: " + e.Message); }
+        }
         // ---- duży licznik odległości od lotniska (na górze ekranu, gdy program albo podejście działa)
         private double hudRMax = double.NaN, hudDpsi = double.NaN, hudCos = double.NaN;
         private GUIStyle hudBig, hudSmall, hudShadowBig, hudShadowSmall;
@@ -77,7 +106,7 @@ namespace RSSBalancer
         private void OnGUI()
         {
             if (!HighLogic.LoadedSceneIsFlight || vessel == null || vessel != FlightGlobals.ActiveVessel) return;
-            if (!BigHud) return;
+            if (!BigHud || Hud.Hidden) return;                 // 1.71: duży napis (odległość do lotniska…) znika z interfejsem po F2
             if (!Active && !approachOn) return;
             if (hudBig == null)
             {
@@ -126,7 +155,7 @@ namespace RSSBalancer
             HudText(new Rect(x, y + 50, w, hudSmall.CalcHeight(new GUIContent(small), w) + 4), small, hudSmall, hudShadowSmall, Color.white);
         }
 
-        private void OnDestroy() { if (Instance == this) Instance = null; EndSeparation(); ReleaseAttitude(); if (steerVessel != null) steerVessel.OnFlyByWire -= SteerFbw; }
+        private void OnDestroy() { GameEvents.onVesselCreate.Remove(OnVesselCreated); if (Instance == this) Instance = null; EndSeparation(); ReleaseAttitude(); if (steerVessel != null) steerVessel.OnFlyByWire -= SteerFbw; }
 
         public bool Active { get { return Running != null && Current >= 0 && Current < Running.steps.Count; } }
 
@@ -289,7 +318,11 @@ namespace RSSBalancer
             PhysWarpUpdate();
             if (patternOn && vessel != null && vessel == FlightGlobals.ActiveVessel) Pattern();
             if (approachOn && vessel != null && vessel == FlightGlobals.ActiveVessel && !Active) Approach();
-            if (!Active) return;
+            if (!Active) { splitNew.Clear(); return; }
+            if (vessel != null && vessel == FlightGlobals.ActiveVessel) FollowCommandPart();
+            if (adoptTo != null && FlightGlobals.ActiveVessel == adoptTo) { vessel = adoptTo; adoptTo = null; FlightLogger.Event("Program lotu: dalej na „" + vessel.vesselName + "”"); }
+            else if (adoptTo != null && Time.realtimeSinceStartup < adoptUntil && vessel != null && vessel == FlightGlobals.ActiveVessel) return;   // czekam na przełączenie
+            else adoptTo = null;
             if (vessel == null || vessel != FlightGlobals.ActiveVessel)
             {
                 if (!RendezvousAdopt(FlightGlobals.ActiveVessel)) { LastMessage = "Zmieniono statek – program zatrzymany."; Stop(); return; }

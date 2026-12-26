@@ -62,7 +62,7 @@ namespace RSSBalancer
         private static TelemetryWindow instance;
 
         // położenie (współrzędne przed skalowaniem) zapamiętywane w PluginData/telemetry.cfg; włącznik jest w ustawieniach (BalancerSettings.Telemetry)
-        private static readonly WindowPrefs Pos = new WindowPrefs("Telemetria", "telemetry.cfg", new Rect(60, 60, W, H), true);
+        private static readonly WindowPrefs Pos = new WindowPrefs("Telemetria", "telemetry.cfg", new Rect(60, 60, W, H), true) { IsOpen = () => BalancerSettings.Telemetry };
         private bool resizing;
         private int mode;
         private bool styled;
@@ -239,6 +239,7 @@ namespace RSSBalancer
         private void OnGUI()
         {
             if (!BalancerSettings.Telemetry || FlightGlobals.ActiveVessel == null) return;
+            if (Pos.Minimized) return;                     // 1.71: zwinięte do paska (WindowTray)
             if (Hud.Hidden && !BalancerSettings.TelemetryOnF2) return;
 
             SovietSkin.Ensure((int)W, (int)H, (int)CrtRect.width, (int)CrtRect.height,
@@ -343,6 +344,7 @@ namespace RSSBalancer
                 Event.current.Use();
             }
 
+            Pos.MinButton(W);                  // 1.71: zwinięcie do paska okien
             GUI.DragWindow(new Rect(0, 0, W, 44));
         }
 

@@ -138,7 +138,8 @@ namespace RSSBalancer
             A("Zrzut z nosiciela", "rel.bankLow", "20", "°", "przechylenie zakrętu przed rel.turnMach");
             A("Zrzut z nosiciela", "rel.bankHigh", "8", "°", "przechylenie poprawek kursu powyżej rel.turnMach");
             A("Zrzut z nosiciela", "rel.endGamma", "10", "°", "na końcu tor tyle stopni w górę (zwolnienie)");
-            A("Zrzut z nosiciela", "rel.endTime", "120", "s", "tor w górę najdłużej tyle (albo do q = 60 % zadanego), potem trzymanie wysokości");
+            A("Zrzut z nosiciela", "rel.pullRate", "0.25", "°/s", "tempo podciągania toru na końcu (0,25°/s przy Mach 6 ≈ 1,8 g); „gotowy” po osiągnięciu rel.endGamma − 1°");
+            A("Zrzut z nosiciela", "rel.endTime", "60", "s", "po „gotowy” tor w górę najdłużej tyle, potem trzymanie wysokości");
             A("Zrzut z nosiciela", "rel.sepVs", "-20", "m/s", "po wykryciu zwolnienia nosiciel: gaz jałowy i tyle pionowo (zniżanie – odejście od rakiety)");
             A("Zrzut z nosiciela", "rel.sepTime", "20", "s", "… przez tyle sekund, potem trzymanie wysokości");
             A("Zrzut z nosiciela", "rel.save", "1", "", "1 = zapis gry „przed_zwolnieniem” na końcu rozpędzania");
