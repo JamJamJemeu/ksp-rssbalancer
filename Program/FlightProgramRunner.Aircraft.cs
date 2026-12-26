@@ -205,7 +205,7 @@ namespace RSSBalancer
             UnfoldWings();
             FlightLogger.Event("Krąg: promień zakrętu " + (patR / 1000).ToString("F1", Inv) + " km (przechylenie " + PatBank.ToString("F0", Inv) + "°, TAS ~" + tasP.ToString("F0", Inv) +
                 " m/s), szerokość " + (W / 1000).ToString("F1", Inv) + " km, 4. zakręt kończy się " + ((Xb - patR) / 1000).ToString("F1", Inv) + " km przed progiem, ścieżka " + SteepPathDeg.ToString("0.#", Inv) + "° od " + (patDInt / 1000).ToString("F1", Inv) + " km");
-            patWp = 0; patAirborne = false; patGearUp = false; patFinal = false; airUT = -1; rotTarget = double.NaN; lastPitch = double.NaN; groundPitch = double.NaN;
+            patWp = 0; climbThrustDone = false; lastThr = -1; patAirborne = false; patGearUp = false; patFinal = false; airUT = -1; rotTarget = double.NaN; lastPitch = double.NaN; groundPitch = double.NaN;
             if (patJoin)
             {
                 // w powietrzu: najbliższy bok kręgu (bez prostej startowej), podwozie już schowane
@@ -305,7 +305,10 @@ namespace RSSBalancer
             double easT = vp.patSpeedK * vSt;
             // 1.69.2: do oddania sterowania autopilotowi kręgu pełny ciąg – automat prędkości ścinał przepustnicę do 22–40 % już
             // przy oderwaniu, gdy EAS przekroczyła prędkość kręgu (GSR 4 26.12, też GSR 1, Tu-95KM, MiG-105)
-            SetF(ap, "SpeedTarget", patAirborne ? easT * Math.Sqrt(1.225 / rho) : 1000.0);
+            // i dalej do wysokości redukcji ciągu (jak w prawdziwym samolocie: ciąg startowy do ~300 m, potem łagodnie)
+            bool takeoffThrust = !patAirborne || (!patFinal && h < vp.thrustReduceH && !climbThrustDone);
+            if (patAirborne && h >= vp.thrustReduceH && !climbThrustDone) { climbThrustDone = true; FlightLogger.Event("Krąg: wysokość redukcji ciągu " + h.ToString("F0", Inv) + " m – przepustnica łagodnie do prędkości kręgu (" + (vp.throttleDownRate * 100).ToString("F0", Inv) + " %/s)"); }
+            SetF(ap, "SpeedTarget", takeoffThrust ? 1000.0 : easT * Math.Sqrt(1.225 / rho));
 
             if (!patAirborne)
             {
@@ -514,6 +517,7 @@ namespace RSSBalancer
         private void SteerFbw(FlightCtrlState s)
         {
             if ((patternOn || (approachOn && VehicleProfile.Current.powered)) && VehicleProfile.Current.thrustLineFix) ThrustLineFix();
+            ThrottleSlew(s);
             // 1.69.2: GSR 4 (110 t) 26.12 02:24/02:29 – po pierwszym podskoku (koła w powietrzu na 1–2 m) sterowanie przechodziło
             // na MechJeba (kurs → przechylenie, pochylenie ~0,1), po dotknięciu z powrotem na nasz FBW: kangur 7–10 razy, przechył
             // do 21° i kile na końcach skrzydeł o pas. Teraz przy starcie FBW trzyma pochylenie i skrzydła poziomo aż do 15 m.
@@ -545,7 +549,18 @@ namespace RSSBalancer
             if (takeoffRoll && patternOn) TakeoffAttitude(s, fwd, up);
         }
 
-        private double rotLimit = 0.4, lastBank = double.NaN;
+        private double rotLimit = 0.4, lastBank = double.NaN, lastThr = -1;
+        private bool climbThrustDone;
+
+        /// <summary>1.69.2: po starcie i w kręgu (bez prostej do lądowania i podejścia) przepustnica w dół najwyżej throttleDownRate/s –
+        /// automat prędkości MechJeba ścinał ciąg ze 100 do 20–40 % w sekundę tuż nad pasem. W górę bez ograniczeń.</summary>
+        private void ThrottleSlew(FlightCtrlState s)
+        {
+            if (!patternOn || patFinal || approachOn || vessel == null || vessel.Landed && !takeoffRoll) { lastThr = -1; return; }
+            double dt = Math.Max(0.005, TimeWarp.fixedDeltaTime);
+            if (lastThr >= 0 && s.mainThrottle < lastThr) s.mainThrottle = (float)Math.Max(s.mainThrottle, lastThr - VehicleProfile.Current.throttleDownRate * dt);
+            lastThr = s.mainThrottle;
+        }
 
         /// <summary>Rozbieg i oderwanie (do 15 m): pochylenie (postawa / obrót do rotDeg) i od połowy prędkości obrotu skrzydła poziomo.</summary>
         private void TakeoffAttitude(FlightCtrlState s, Vector3d fwd, Vector3d up)

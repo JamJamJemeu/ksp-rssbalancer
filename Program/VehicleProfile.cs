@@ -53,6 +53,7 @@ namespace RSSBalancer
         public ReverseCfg reverse;                                  // 1.68: węzeł REVERSE – hamowanie śmigłami/odwracaczem ciągu
         public bool baseEstimate;
         public readonly Dictionary<string, string> mjAirplane = new Dictionary<string, string>();   // 1.68.1: mj.airplane.<pole> – nastawy autopilota samolotowego MechJeba (PitKp…)
+        public double thrustReduceH = 300, throttleDownRate = 0.1;    // 1.69.2: po starcie pełny ciąg do [m] nad pasem; potem przepustnica w dół najwyżej [1/s] (0,1 = 10 %/s)
         public double rolloutRudder;                                // 1.68.1: ster kierunku na pasie (0 = jak dotąd, tylko przednie koło)                                   // 1.68: „base = szacunek” – brakujące klucze z szacunku samolotu, nie z Burana
 
         public static readonly VehicleProfile Default = new VehicleProfile();
@@ -165,6 +166,8 @@ namespace RSSBalancer
             foreach (ConfigNode.Value cv in n.values)
                 if (cv.name.StartsWith("mj.airplane.")) { string val = Str(cv.value); if (!string.IsNullOrEmpty(val)) v.mjAirplane[cv.name.Substring(12)] = val; }
             v.rolloutRudder = Num(n.GetValue("rolloutRudder"), v.rolloutRudder);
+            v.thrustReduceH = Num(n.GetValue("thrustReduceHeight"), v.thrustReduceH);
+            v.throttleDownRate = Num(n.GetValue("throttleDownRate"), v.throttleDownRate);
             ConfigNode rn = n.GetNode("REVERSE"); if (rn != null) v.reverse = ParseReverse(rn);
             return v;
         }
@@ -532,6 +535,8 @@ namespace RSSBalancer
                 b.AppendLine("\tgearUpHeight = " + F(e.gearUpH));
                 b.AppendLine("\tclimbK = " + F(e.climbK));
                 b.AppendLine("\tclimbMax = " + F(e.climbMax));
+                b.AppendLine("\tthrustReduceHeight = " + F(e.thrustReduceH) + "   // po starcie pełny ciąg do tej wysokości nad pasem [m]");
+                b.AppendLine("\tthrottleDownRate = " + F(e.throttleDownRate) + "   // potem przepustnica w dół najwyżej tyle na sekundę (0,1 = 10 %/s)");
                 b.AppendLine("\tthrustLineFix = false");
             }
             else b.AppendLine("\tpat.alt = 4000       // szybowiec: punkt kluczowy jak Buran/OK-GLI");
