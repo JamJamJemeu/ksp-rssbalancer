@@ -53,7 +53,12 @@ namespace RSSBalancer
         public ReverseCfg reverse;                                  // 1.68: węzeł REVERSE – hamowanie śmigłami/odwracaczem ciągu
         public bool baseEstimate;
         public readonly Dictionary<string, string> mjAirplane = new Dictionary<string, string>();   // 1.68.1: mj.airplane.<pole> – nastawy autopilota samolotowego MechJeba (PitKp…)
-        public double thrustReduceH = 300, throttleDownRate = 0.1;    // 1.69.2: po starcie pełny ciąg do [m] nad pasem; potem przepustnica w dół najwyżej [1/s] (0,1 = 10 %/s)
+        public double thrustReduceH = 300, throttleDownRate = 0.1;
+        // 1.70: ogranicznik prędkości – ciśnienie dynamiczne [kPa] (zalecane / ostrzeżenie / czerwone), Mach (0 = bez), temperatura części [% limitu]
+        public double limitQ = 50, limitQWarn = 45, limitQRed = 60, limitMach = 0, limitTemp = 90;
+        public string[] engineParts = new string[0];                // 1.70: silniki włączane przez autopilot – tylko części o tych początkach nazw (GSR: bez silnika MiG-a)
+        public double minMass = 0, maxMass = 0;                     // 1.70: autorozpoznanie tylko w tym zakresie masy [t] (GSR4 po zrzucie rakiety → GSR)
+        public double rotGain = 0.06, rotLimit = 0.4;               // 1.70: obrót przy starcie – ster wysokości na stopień uchybu / granica steru    // 1.69.2: po starcie pełny ciąg do [m] nad pasem; potem przepustnica w dół najwyżej [1/s] (0,1 = 10 %/s)
         public double rolloutRudder;                                // 1.68.1: ster kierunku na pasie (0 = jak dotąd, tylko przednie koło)                                   // 1.68: „base = szacunek” – brakujące klucze z szacunku samolotu, nie z Burana
 
         public static readonly VehicleProfile Default = new VehicleProfile();
@@ -167,6 +172,16 @@ namespace RSSBalancer
                 if (cv.name.StartsWith("mj.airplane.")) { string val = Str(cv.value); if (!string.IsNullOrEmpty(val)) v.mjAirplane[cv.name.Substring(12)] = val; }
             v.rolloutRudder = Num(n.GetValue("rolloutRudder"), v.rolloutRudder);
             v.thrustReduceH = Num(n.GetValue("thrustReduceHeight"), v.thrustReduceH);
+            v.limitQ = Num(n.GetValue("limit.q"), v.limitQ);
+            v.limitQWarn = Num(n.GetValue("limit.qWarn"), n.HasValue("limit.q") && !n.HasValue("limit.qWarn") ? 0.9 * v.limitQ : v.limitQWarn);
+            v.limitQRed = Num(n.GetValue("limit.qRed"), n.HasValue("limit.q") && !n.HasValue("limit.qRed") ? 1.2 * v.limitQ : v.limitQRed);
+            v.limitMach = Num(n.GetValue("limit.mach"), v.limitMach);
+            v.limitTemp = Num(n.GetValue("limit.temp"), v.limitTemp);
+            string ep = Str(n.GetValue("engineParts")); if (ep != null) v.engineParts = ep.Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+            v.minMass = Num(n.GetValue("minMass"), v.minMass);
+            v.maxMass = Num(n.GetValue("maxMass"), v.maxMass);
+            v.rotGain = Num(n.GetValue("rotateGain"), v.rotGain);
+            v.rotLimit = Num(n.GetValue("rotateLimit"), v.rotLimit);
             v.throttleDownRate = Num(n.GetValue("throttleDownRate"), v.throttleDownRate);
             ConfigNode rn = n.GetNode("REVERSE"); if (rn != null) v.reverse = ParseReverse(rn);
             return v;
@@ -313,12 +328,13 @@ namespace RSSBalancer
         {
             if (v == null) return null;
             if (List.Count == 0) Reload();
+            double mt = v.totalMass;
             foreach (VehicleProfile p in List)
-                if (p.craft.Length > 0 && string.Equals(p.craft, v.vesselName, StringComparison.OrdinalIgnoreCase)) return p;
+                if (p.craft.Length > 0 && p.MassOk(mt) && string.Equals(p.craft, v.vesselName, StringComparison.OrdinalIgnoreCase)) return p;
             VehicleProfile best = null; int bestN = 0;
             foreach (VehicleProfile p in List)
             {
-                if (p.parts.Length == 0) continue;
+                if (p.parts.Length == 0 || !p.MassOk(mt)) continue;
                 int n = 0;
                 foreach (Part pt in v.parts)
                 {
@@ -549,6 +565,17 @@ namespace RSSBalancer
             catch (Exception ex) { return "!zapis nieudany: " + ex.Message; }
             Reload();
             return path;
+        }
+
+        public bool MassOk(double t) { return (minMass <= 0 || t >= minMass) && (maxMass <= 0 || t <= maxMass); }
+
+        /// <summary>1.70: czy autopilot może sam włączyć silnik tej części (engineParts puste = każdy).</summary>
+        public bool EngineOk(Part p)
+        {
+            if (engineParts.Length == 0 || p == null || p.partInfo == null) return true;
+            string pn = p.partInfo.name.Replace('.', '_');
+            foreach (string pre in engineParts) if (pn.StartsWith(pre.Replace('.', '_'), StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         public double StallEas(double massT) { return stallEas * Math.Sqrt(Math.Max(0.3, massT) / stallMass); }

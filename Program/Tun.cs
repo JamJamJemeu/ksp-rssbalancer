@@ -122,12 +122,25 @@ namespace RSSBalancer
             A("Podejście i lądowanie", "taem.v", "800", "m/s", "TAEM – prędkość początku");
             A("Podejście i lądowanie", "taem.dist", "100000", "m", "TAEM – odległość początku");
             // --- 1.69.3: nosiciel (GSR Spirali, Tu-95KM) – wznoszenie do zrzutu, „pattern = release”
-            A("Zrzut z nosiciela", "rel.alt", "28000", "m", "wysokość zrzutu nad poziomem morza (GSR 3 25.12: zrzut na 28,8 km)");
+            A("Zrzut z nosiciela", "rel.mach", "6", "", "koniec rozpędzania: Mach (próba: 4)");
+            A("Zrzut z nosiciela", "rel.alt", "27700", "m", "… albo wysokość n.p.m. (próba: 24000)");
             A("Zrzut z nosiciela", "rel.inc", "51.6", "°", "nachylenie orbity docelowej – kurs liczony na bieżąco z szerokości (Bajkonur 51,6° → ~62°)");
             A("Zrzut z nosiciela", "rel.south", "0", "", "1 = gałąź południowa (kurs na południowy wschód)");
-            A("Zrzut z nosiciela", "rel.vs", "50", "m/s", "najwyższa prędkość pionowa wznoszenia");
-            A("Zrzut z nosiciela", "rel.eas", "260", "m/s", "prędkość przyrządowa (EAS) wznoszenia; 0 = pełny ciąg");
+            A("Zrzut z nosiciela", "rel.q0", "22", "kPa", "zadane ciśnienie dynamiczne do rel.qMach0");
+            A("Zrzut z nosiciela", "rel.qMach0", "0.85", "", "do tego Macha q = rel.q0");
+            A("Zrzut z nosiciela", "rel.q1", "42", "kPa", "zadane q od rel.qMach1 (GSR: trasa projektowa, zwolnienie przy ~42 kPa)");
+            A("Zrzut z nosiciela", "rel.qMach1", "2", "", "od tego Macha q = rel.q1");
+            A("Zrzut z nosiciela", "rel.qCapK", "1.15", "", "automat prędkości nie daje q ponad tyle × zadane");
+            A("Zrzut z nosiciela", "rel.kH", "0.02", "1/s", "prędkość pionowa na metr uchybu wysokości");
+            A("Zrzut z nosiciela", "rel.vsMax", "60", "m/s", "najwyższa prędkość pionowa");
+            A("Zrzut z nosiciela", "rel.vsMin", "-15", "m/s", "najmniejsza (zniżanie, gdy za wysoko)");
+            A("Zrzut z nosiciela", "rel.turnMach", "0.9", "", "zakręt na kurs zrzutu do tego Macha z przechyleniem rel.bankLow, wyżej najwyżej rel.bankHigh");
+            A("Zrzut z nosiciela", "rel.bankLow", "20", "°", "przechylenie zakrętu przed rel.turnMach");
+            A("Zrzut z nosiciela", "rel.bankHigh", "8", "°", "przechylenie poprawek kursu powyżej rel.turnMach");
+            A("Zrzut z nosiciela", "rel.endGamma", "10", "°", "na końcu tor tyle stopni w górę (zwolnienie)");
+            A("Zrzut z nosiciela", "rel.save", "1", "", "1 = zapis gry „przed_zwolnieniem” na końcu rozpędzania");
             A("Autopilot samolotu", "ap.yawDamper", "0", "", "tłumik odchylenia: 0 = wył., 1 = MechJeb YawKp 3 / YawKd 1,5 (ślizg), samoczynnie słabszy przy bujaniu");
+            A("Ogranicznik prędkości", "lim.bypassSec", "60", "s", "obejście ogranicznika kasuje się samo po tylu sekundach (i po rozdzieleniu statku)");
             A("Ekrany", "tv.fps", "25", "1/s", "Ekrany TV КУРС/ПУМ – klatek na sekundę (0 = każda klatka gry)");
         }
 

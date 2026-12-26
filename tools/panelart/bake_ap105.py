@@ -8,7 +8,7 @@ src = open(os.path.join(HERE, 'bake.py'), encoding='utf-8').read()
 exec(src[:src.index('async def main')])          # T, panel, frame, hsep, vsep, knob_marks, lv_labels, page, ru, SPR…
 from playwright.async_api import async_playwright
 
-W, H = 760, 734
+W, H = 760, 802
 FONT = "font-family:'DejaVu Sans Condensed','DejaVu Sans';font-weight:bold"
 WHITE = '#f2efe6'
 
@@ -61,6 +61,7 @@ PROGS = ['ВЗЛЁТ', 'КРУГ', 'ЗАХОД', 'ДОМОЙ']; PROG_X = [512, 5
 BANK_X = [628, 672, 716]
 SET_X = [30, 200, 370, 520]; SET_Y = 444
 SETS = ['КУРС, °', 'ВЫСОТА, М', 'СКОРОСТЬ, КМ/Ч', 'ВЕРТ., М/С']
+LIM_X = [406, 450, 494]; LIM_LAMP = 548; BYP_X = 630; LIM_Y = 706
 
 def ap105():
     b = mig_body()
@@ -116,9 +117,18 @@ def ap105():
     b += T(505, 611, 120, 'РЕВЕРС', 10, 'left', gap=1.8)
     b += '<div class="sv-status" style="position:absolute;margin:0;left:505px;top:620px;width:140px;height:28px;min-height:0;padding:0"></div>'
     b += T(652, 611, 56, 'ВКЛ', 9, gap=1.2)
-    # wyświetlacz
+    # 1.70: ОГРАНИЧЕНИЕ СКОРОСТИ – wskaźnik q/V, tryby ВЫКЛ/ИНД/АВТО, lampka przekroczenia, obejście
     b += blk(10, 666, 740, 62, None, wear='low')
-    b += '<div class="sv-status" style="position:absolute;margin:0;left:30px;top:675px;width:700px;height:44px;min-height:0;padding:0"></div>'
+    b += T(30, 681, 200, 'ОГРАН. СКОРОСТИ', 10, 'left', gap=1.8)
+    b += '<div class="sv-status" style="position:absolute;margin:0;left:30px;top:690px;width:340px;height:28px;min-height:0;padding:0"></div>'
+    for x, t in zip(LIM_X, ['ВЫКЛ', 'ИНД.', 'АВТО']):
+        b += T(x - 24, 681, 48, t, 9, gap=1.2)
+    b += T(LIM_LAMP - 28, 681, 56, 'ПРЕВЫШ.', 9, gap=1.2)
+    b += vsep(584, 674, 722)
+    b += T(BYP_X - 30, 681, 60, 'ОБХОД', 9, gap=1.2)
+    # wyświetlacz
+    b += blk(10, 736, 740, 62, None, wear='low')
+    b += '<div class="sv-status" style="position:absolute;margin:0;left:30px;top:745px;width:700px;height:44px;min-height:0;padding:0"></div>'
     return b
 
 # ------------------------------------------------------------------ tarcze (SVG)

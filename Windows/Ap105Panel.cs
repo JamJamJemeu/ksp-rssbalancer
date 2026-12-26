@@ -20,7 +20,7 @@ namespace RSSBalancer
     public partial class Ap105Panel : MonoBehaviour
     {
         private const int WindowId = 0x52415035;
-        private const float W = 760f, H = 734f;
+        private const float W = 760f, H = 802f;
         private static readonly WindowPrefs P = new WindowPrefs("Autopilot АП-105 (MiG-105)", "ap105.cfg", new Rect(160, 60, W, H), false);
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -49,6 +49,9 @@ namespace RSSBalancer
         private double hdgSet = 0, altSet = 1000, spdSet = 350, vsSet = 0;     // kurs [°], wysokość ASL [m], prędkość przyrządowa [km/h], pionowa [m/s]
         private bool wasTakeoff;
         private object apMod;          // MechJebModuleAirplaneAutopilot, którego jesteśmy użytkownikiem
+        private static Ap105Panel inst;
+        /// <summary>1.70: autopilot MechJeba prowadzony teraz z okna (zadajniki) – okno samo dodaje wznoszenie ogranicznika prędkości.</summary>
+        public static object OwnedAp { get { return inst != null && inst.apOn ? inst.apMod : null; } }
         private string msg = "";
         private float msgT;
         private Vessel lastVessel, shownFor;
@@ -71,6 +74,7 @@ namespace RSSBalancer
             if (progCircuit == "MiG105_krag.cfg") progCircuit = "Samolot_krag.cfg";
             if (progJoin == "MiG105_zachod.cfg") progJoin = "Samolot_zachod.cfg";
             if ((s = P.Get("vehicle")) != null) vehSel = s.Trim();
+            if ((s = P.Get("speedLimit")) != null) { try { SpeedLimiter.CurrentMode = (SpeedLimiter.Mode)Enum.Parse(typeof(SpeedLimiter.Mode), s.Trim(), true); } catch { } }
             int b; if (int.TryParse(P.Get("bank"), out b)) bankSel = Mathf.Clamp(b, 0, Banks.Length - 1);
             float sc; if (float.TryParse(P.Get("scale"), NumberStyles.Float, Inv, out sc)) scale = Mathf.Clamp(sc, MinScale, MaxScale);
             string lg = P.Get("lang"); if (lg == "pl" || lg == "ru") lang = lg;
@@ -85,6 +89,7 @@ namespace RSSBalancer
             P.Set("vehicle", vehSel);
             P.Set("scale", scale.ToString("F3", Inv));
             P.Set("flapsAuto", FlapsControl.AutoPref ? "true" : "false");
+            P.Set("speedLimit", SpeedLimiter.CurrentMode.ToString());
             if (write) P.Save();
         }
 
@@ -94,6 +99,7 @@ namespace RSSBalancer
 
         private void Update()
         {
+            inst = this;
             Resize();
             if (VehicleProfile.CheckReload()) Say(L("ПРОФИЛИ ОБНОВЛЕНЫ", "PROFILE PRZEŁADOWANE"));
             // wybór ręczny po nazwie (przetrwa przeładowanie plików i restart)
@@ -194,7 +200,7 @@ namespace RSSBalancer
                 if (FlightProgramRunner.GetB(ap, "AltitudeHoldEnabled")) { FlightProgramRunner.SetF(ap, "AltitudeHoldEnabled", false); }
                 if (vert || stab)
                 {
-                    FlightProgramRunner.SetF(ap, "VertSpeedTarget", vert ? vsSet : 0.0);
+                    FlightProgramRunner.SetF(ap, "VertSpeedTarget", vert ? vsSet + SpeedLimiter.VsBoost(v) : 0.0);   // 1.70: + wznoszenie ogranicznika (AUTO)
                     if (!FlightProgramRunner.GetB(ap, "VertSpeedHoldEnabled")) FlightProgramRunner.Call(ap, "EnableVertSpeedHold");
                 }
                 else if (FlightProgramRunner.GetB(ap, "VertSpeedHoldEnabled")) FlightProgramRunner.Call(ap, "DisableVertSpeedHold");
@@ -230,7 +236,7 @@ namespace RSSBalancer
             if (say) Say(L("АП ОТКЛЮЧЕН", "AP WYŁĄCZONY"));
         }
 
-        private void OnDestroy() { ApOff(false); }
+        private void OnDestroy() { ApOff(false); if (inst == this) inst = null; }
 
         private void Sync(Vessel v)
         {
@@ -461,9 +467,10 @@ namespace RSSBalancer
                 l2 = L("ДОМОЙ: ", "POWRÓT: ") + HomeReturn.Instance.Status(v);
             FlapsControl fcw = FlapsControl.Instance;
             if (fcw != null && fcw.Warning.Length > 0 && !(Time.realtimeSinceStartup - msgT < 8 && msg.Length > 0)) l2 = fcw.Warning;
-            PanelArt.Status(new Rect(30, 675, 700, 44), Fit(l1.ToUpperInvariant(), 13, 680), Fit((l2 ?? "").ToUpperInvariant(), 13, 680));
+            PanelArt.Status(new Rect(30, 745, 700, 44), Fit(l1.ToUpperInvariant(), 13, 680), Fit((l2 ?? "").ToUpperInvariant(), 13, 680));
             Selectors(v, prog);
             Flaps(v);
+            Limiter(v);
             Rect grip = new Rect(W - 24, H - 24, 20, 20);
             if (SovietSkin.Grip != null) GUI.DrawTexture(grip, SovietSkin.Grip);
             if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && grip.Contains(Event.current.mousePosition))
@@ -595,6 +602,47 @@ namespace RSSBalancer
             PanelArt.Text(513, 627, Fit(rt, 12, 126), 12, Amber, 0, 1.2f);
             if (PanelArt.RoundButton(new Vector2(RevX, FlapY), 24, false, rh)) fc.ReversePress();
             PanelArt.Lamp(new Vector2(RevLampX, FlapY), 12, "amber", rh && (fc.ReverseOut || fc.ReverseState != FlapsControl.Rev.Idle));
+        }
+
+        // 1.70: ОГРАНИЧЕНИЕ СКОРОСТИ – współrzędne jak w bake_ap105.py (LIM_X, LIM_LAMP, BYP_X, LIM_Y)
+        private static readonly float[] LimX = { 406, 450, 494 };
+        private const float LimLampX = 548, BypX = 630, LimY = 706;
+
+        /// <summary>Wskaźnik ogranicznika prędkości: q/qMax, V/Vmax na tej wysokości, najmniejsza wysokość dla obecnej prędkości
+        /// (albo co robi AUTO), tryby ВЫКЛ/ИНД/АВТО, lampka przekroczenia (miga przy przekroczeniu), obejście z odliczaniem.</summary>
+        private void Limiter(Vessel v)
+        {
+            SpeedLimiter sl = SpeedLimiter.Instance;
+            if (sl == null) return;
+            SpeedLimitLogic lg = sl.L;
+            SpeedLimiter.Mode md = SpeedLimiter.CurrentMode;
+            string t;
+            if (md == SpeedLimiter.Mode.Off) t = L("ОТКЛ", "WYŁ") + "   Q " + sl.Q.ToString("0", Inv) + L(" КПА", " KPA");
+            else if (!sl.HasAtm || v.Landed) t = "Q " + sl.Q.ToString("0", Inv) + "/" + sl.QMax.ToString("0", Inv) + L(" КПА", " KPA") + "   " + (v.Landed ? L("НА ЗЕМЛЕ", "NA ZIEMI") : L("ВНЕ АТМОСФЕРЫ", "POZA ATMOSFERĄ"));
+            else
+            {
+                t = "Q " + sl.Q.ToString("0", Inv) + "/" + sl.QMax.ToString("0", Inv) + "  V " + sl.Vtas.ToString("0", Inv) + "/" + (double.IsInfinity(sl.Vmax) ? "-" : sl.Vmax.ToString("0", Inv)) + L(" М/С", " M/S");
+                if (lg.Acting && (lg.Capping || lg.VsBoost > 0.5))
+                    t += L("  АВТО: ", "  AUTO: ") + (lg.VsBoost > 0.5 ? "VY+" + lg.VsBoost.ToString("0", Inv) + " " : "") + (lg.Capping ? L("ТЯГА ", "CIĄG ") + (lg.Cap * 100).ToString("0", Inv) + "%" : "");
+                else if (!double.IsNaN(sl.HMin) && sl.HMin > 0) t += L("  HМИН ", "  HMIN ") + (sl.HMin / 1000).ToString("0.0", Inv) + L(" КМ", " KM");
+                if (sl.TempPct > lg.cfg.tempMax - 10) t += L("  ТЕМП ", "  TEMP ") + sl.TempPct.ToString("0", Inv) + "%";
+            }
+            Color col = md == SpeedLimiter.Mode.Off ? new Color(0.75f, 0.78f, 0.72f, 0.9f) : lg.State >= SpeedLimitLogic.St.Over ? new Color(1f, 0.35f, 0.25f, 1f) : Amber;
+            PanelArt.Text(38, 697, Fit(t.ToUpperInvariant(), 12, 326), 12, col, 0, 1.2f);
+            SpeedLimiter.Mode[] modes = { SpeedLimiter.Mode.Off, SpeedLimiter.Mode.Ind, SpeedLimiter.Mode.Auto };
+            string[] names = { L("ОГРАНИЧИТЕЛЬ ОТКЛ", "OGRANICZNIK WYŁ"), L("ОГРАНИЧИТЕЛЬ: ИНДИКАЦИЯ", "OGRANICZNIK: WSKAŹNIK"), L("ОГРАНИЧИТЕЛЬ: АВТО", "OGRANICZNIK: AUTO") };
+            for (int i = 0; i < 3; i++)
+            {
+                if (PanelArt.RoundButton(new Vector2(LimX[i], LimY), 24)) { SpeedLimiter.SetMode(modes[i]); Save(); Say(names[i]); }
+                PanelArt.Lamp(new Vector2(LimX[i] + 17, LimY + 10), 8, "green", md == modes[i]);
+            }
+            bool warn = md != SpeedLimiter.Mode.Off && lg.State >= SpeedLimitLogic.St.Warn;
+            bool over = md != SpeedLimiter.Mode.Off && lg.State >= SpeedLimitLogic.St.Over;
+            bool blink = (Time.realtimeSinceStartup * 3f) % 1f < 0.5f;
+            PanelArt.Lamp(new Vector2(LimLampX, LimY), 18, "amber", over ? blink : warn);
+            if (PanelArt.RoundButton(new Vector2(BypX, LimY), 26, true)) { sl.PressBypass(); Say(sl.Bypass ? L("ОБХОД ОГРАНИЧИТЕЛЯ", "OBEJŚCIE OGRANICZNIKA") : L("ОБХОД ОТКЛ", "OBEJŚCIE WYŁ")); }
+            PanelArt.Lamp(new Vector2(BypX + 32, LimY), 14, "amber", sl.Bypass);
+            if (sl.Bypass) PanelArt.Text(BypX + 46, 700, sl.BypassLeft.ToString("0", Inv) + L(" С", " S"), 11, Amber, 0, 1.2f);
         }
 
         private string Faza(string ph)
