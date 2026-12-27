@@ -525,7 +525,9 @@ namespace RSSBalancer
             HomeReturn hr = HomeReturn.Instance;
             if (hr == null || Airports.Selected == null) { FlightLogger.Event("Po zwolnieniu: brak lotniska/ДОМОЙ – nosiciel odchodzi sam, program rakiety uruchom ręcznie"); return false; }
             Vessel carrier = vessel;
-            patternOn = false; TakeoffDone = true; patternPhase = "";
+            // 1.71.2: bez TakeoffDone – flaga zostawała po przełączeniu i panel АП-105 brał ją za koniec „ВЗЛЁТ”, zatrzymując
+            // program rakiety (lot 27.12 01:49: program rakiety zatrzymany w T+151,5 s, II stopień nie odpalony)
+            patternOn = false; TakeoffDone = false; patternPhase = "";
             string e = hr.Begin(carrier, Airports.Selected);
             if (e.Length > 0) { patternOn = true; FlightLogger.Event("Po zwolnieniu: ДОМОЙ nie ruszył (" + e + ")"); return false; }
             string diag;

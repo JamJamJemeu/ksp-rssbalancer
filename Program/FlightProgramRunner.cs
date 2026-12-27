@@ -23,6 +23,7 @@ namespace RSSBalancer
         private double holdShownSec = double.NaN;
         private string holdMsg;
         private Vessel vessel;
+        public Vessel ProgramVessel { get { return vessel; } }
         private double lastActivation;
         private double qMax;
         private bool holdAttitude;
@@ -162,6 +163,7 @@ namespace RSSBalancer
         public void Begin(FlightPrograms.Program p)
         {
             Stop();
+            TakeoffDone = false;   // 1.71.2: flaga „start zakończony” poprzedniego programu nie przechodzi na nowy
             vessel = FlightGlobals.ActiveVessel;
             if (vessel == null || p == null || p.steps.Count == 0) { LastMessage = "Brak statku albo pusty program."; return; }
             foreach (FlightPrograms.Step s in p.steps) s.activatedAt = -1;
@@ -264,9 +266,20 @@ namespace RSSBalancer
                 AskRendezvousWindow(p.node.GetValue("rendezvousTarget"));
         }
 
+        private static string StopCaller()
+        {
+            try
+            {
+                var st = new System.Diagnostics.StackTrace(2, false);
+                for (int i = 0; i < st.FrameCount && i < 3; i++) { var m = st.GetFrame(i).GetMethod(); if (m != null) return m.DeclaringType.Name + "." + m.Name; }
+            }
+            catch { }
+            return "?";
+        }
+
         public void Stop()
         {
-            if (Running != null) FlightLogger.Event("Program lotu: zatrzymany („" + Running.name + "”)");
+            if (Running != null) FlightLogger.Event("Program lotu: zatrzymany („" + Running.name + "”) – wywołał: " + StopCaller());
             RestoreAscentTarget("program zatrzymany");
             ReleaseAttitude();
             StopPattern();

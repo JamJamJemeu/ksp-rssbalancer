@@ -135,7 +135,8 @@ namespace RSSBalancer
             FlightProgramRunner run = FlightProgramRunner.Instance;
             if (v == null) return;
             // koniec programu „ВЗЛЁТ”: okno przejmuje autopilota (kurs pasa, wysokość kręgu, prędkość)
-            if (run != null && run.TakeoffDone && !wasTakeoff)
+            // 1.71.2: tylko gdy program prowadzi właśnie ten statek (nie np. rakietę po przełączeniu z nosiciela)
+            if (run != null && run.TakeoffDone && !wasTakeoff && run.ProgramVessel == v)
             {
                 object ap = FlightProgramRunner.AirplaneOf(v);
                 if (ap != null)
@@ -148,7 +149,7 @@ namespace RSSBalancer
                     TakeOver(ap);
                     kurs = vys = skor = true; stab = vert = false;
                     run.ReleaseAirplaneUser();
-                    if (run.Active) run.Stop();
+                    if (run.Active) { FlightLogger.Event("АП-105: ВЗЛЁТ выполнен – panel przejmuje, program „" + (run.Running != null ? run.Running.name : "?") + "” zatrzymany"); run.Stop(); }
                     Say(L("ВЗЛЁТ ВЫПОЛНЕН – АП: КУРС, ВЫС, СКОР", "START WYKONANY – AP: KURS, WYS, PRĘDKOŚĆ"));
                 }
             }

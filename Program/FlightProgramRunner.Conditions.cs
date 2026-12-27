@@ -66,6 +66,13 @@ namespace RSSBalancer
             return true;
         }
 
+        private static double TotalThrust(Vessel v)
+        {
+            double t = 0;
+            if (v != null) foreach (Part p in v.parts) foreach (PartModule m in p.Modules) { ModuleEngines e = m as ModuleEngines; if (e != null && e.EngineIgnited) t += e.finalThrust; }
+            return t;
+        }
+
         /// <summary>Zmienna warunku „when”; name – już małymi literami.</summary>
         private double VarLower(string name)
         {
@@ -84,6 +91,7 @@ namespace RSSBalancer
                 case "qfalling": return qMax > 5 && v.dynamicPressurekPa < qMax * 0.9 ? 1 : 0;
                 case "g": return v.geeForce;
                 case "stage": return v.currentStage;
+                case "thrust": return TotalThrust(v);                     // 1.71.2: bieżący ciąg wszystkich silników [kN] (wypalenie stopnia)
                 case "timetoap": return v.orbit != null ? v.orbit.timeToAp : double.NaN;
                 case "timetope": return v.orbit != null ? v.orbit.timeToPe : double.NaN;
                 case "lat": return v.latitude;
