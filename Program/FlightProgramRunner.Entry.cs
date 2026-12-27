@@ -288,7 +288,43 @@ namespace RSSBalancer
             return false;
         }
 
-        private double nextClimbLog;
+        private double nextClimbLog, insTarget = 200000; private bool insDone;
+
+        /// <summary>1.71.3: przyspieszenie pionowe liniowe w czasie a_v = A + B·t, takie że po t_go = (v_kołowa − v_pozioma)/a prędkość
+        /// pionowa = 0 i wysokość = cel; sinθ = (A + g − v_poz²/r)/a, |sinθ| ≤ 0,95; kurs = kurs prędkości orbitalnej. Jak tools/gsr_model/insert.py.</summary>
+        private void InsertGuidance()
+        {
+            CelestialBody b = vessel.mainBody;
+            Vector3d upv = (vessel.CoMD - b.position).normalized, ov = vessel.obt_velocity;
+            double r = (vessel.CoMD - b.position).magnitude, vr = Vector3d.Dot(ov, upv);
+            Vector3d hv = ov - vr * upv; double vt = hv.magnitude;
+            Vector3d north = Vector3d.Exclude(upv, b.transform.up).normalized, east = Vector3d.Cross(upv, north).normalized;
+            double hdg = (Math.Atan2(Vector3d.Dot(hv, east), Vector3d.Dot(hv, north)) * 180 / Math.PI + 360) % 360;
+            double thrust = EngineThrustKN() * 1000, m = vessel.GetTotalMass() * 1000;
+            Orbit o = vessel.orbit;
+            if (!insDone && o != null && o.PeA >= insTarget - 15000)
+            {
+                insDone = true; FlightInputHandler.state.mainThrottle = 0f; vessel.ctrlState.mainThrottle = 0f;
+                FlightLogger.Event("Wejście na orbitę: wyłączenie – orbita " + (o.PeA / 1000).ToString("F0", Inv) + " × " + (o.ApA / 1000).ToString("F0", Inv) + " km, " + o.inclination.ToString("F1", Inv) + "°");
+                ScreenMessages.PostScreenMessage("Na orbicie: " + (o.PeA / 1000).ToString("F0", Inv) + " × " + (o.ApA / 1000).ToString("F0", Inv) + " km", 8f, ScreenMessageStyle.UPPER_CENTER);
+            }
+            double pitch = 0;
+            if (!insDone && thrust > 1 && m > 1)
+            {
+                double a = thrust / m, gm = b.gravParameter, vc = Math.Sqrt(gm / r);
+                double tgo = Math.Max(1.0, (vc - vt) / a), dh = insTarget - (r - b.Radius);
+                double B = (vr * tgo / 2 - dh) * 12 / (tgo * tgo * tgo), A = -(vr + B * tgo * tgo / 2) / tgo;
+                double s = Math.Max(-0.95, Math.Min(0.95, (A + gm / (r * r) - vt * vt / r) / a));
+                pitch = Math.Asin(s) * 180 / Math.PI;
+                if (Planetarium.GetUniversalTime() > nextClimbLog)
+                {
+                    nextClimbLog = Planetarium.GetUniversalTime() + 10;
+                    FlightLogger.Event("Wejście na orbitę: nos " + pitch.ToString("F1", Inv) + "°, h " + ((r - b.Radius) / 1000).ToString("F1", Inv) + " km, v pion " + vr.ToString("F0", Inv) +
+                        " m/s, v poz " + vt.ToString("F0", Inv) + " / " + vc.ToString("F0", Inv) + ", t_go " + tgo.ToString("F0", Inv) + " s, orbita " + (o.PeA / 1000).ToString("F0", Inv) + " × " + (o.ApA / 1000).ToString("F0", Inv) + " km");
+                }
+            }
+            holdPitch = pitch; holdHeading = hdg;
+        }
         private void HoldAttitude()
         {
             if (holdMode == Hold.Climb)
@@ -310,6 +346,7 @@ namespace RSSBalancer
                     FlightLogger.Event("Wznoszenie z powietrza: nos " + climbCmd.ToString("F1", Inv) + "°, tor " + gam.ToString("F1", Inv) + "°, α " + (climbCmd - gam).ToString("F1", Inv) + "°, q " + (qPa / 1000).ToString("F1", Inv) + " kPa, h " + (vessel.altitude / 1000).ToString("F1", Inv) + " km, V " + V.ToString("F0", Inv) + " m/s");
                 }
             }
+            if (holdMode == Hold.Insert) InsertGuidance();
             if (holdMode == Hold.SrfVel && entryGuide)
             {
                 try { EntryGuidance(); } catch (Exception e) { EntryInfo = "błąd naprowadzania: " + e.Message; }
@@ -342,7 +379,7 @@ namespace RSSBalancer
                 ParameterInfo[] ps = m.GetParameters();
                 if (ps.Length < 3) continue;
                 object[] args = null;
-                if ((holdMode == Hold.SurfaceNorth || holdMode == Hold.Climb) && ps.Length >= 4 && ps[0].ParameterType == typeof(double) && ps[1].ParameterType == typeof(double) && ps[2].ParameterType == typeof(double))
+                if ((holdMode == Hold.SurfaceNorth || holdMode == Hold.Climb || holdMode == Hold.Insert) && ps.Length >= 4 && ps[0].ParameterType == typeof(double) && ps[1].ParameterType == typeof(double) && ps[2].ParameterType == typeof(double))
                 {
                     args = new object[ps.Length];
                     args[0] = holdHeading; args[1] = holdPitch; args[2] = 0.0; args[3] = this;

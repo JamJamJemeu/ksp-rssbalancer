@@ -91,7 +91,8 @@ namespace RSSBalancer
                 case "qfalling": return qMax > 5 && v.dynamicPressurekPa < qMax * 0.9 ? 1 : 0;
                 case "g": return v.geeForce;
                 case "stage": return v.currentStage;
-                case "thrust": return TotalThrust(v);                     // 1.71.2: bieżący ciąg wszystkich silników [kN] (wypalenie stopnia)
+                case "thrust": return TotalThrust(v);
+                case "insertdone": return insDone ? 1 : 0;                // 1.71.3: własne naprowadzanie – silnik wyłączony na orbicie                     // 1.71.2: bieżący ciąg wszystkich silników [kN] (wypalenie stopnia)
                 case "timetoap": return v.orbit != null ? v.orbit.timeToAp : double.NaN;
                 case "timetope": return v.orbit != null ? v.orbit.timeToPe : double.NaN;
                 case "lat": return v.latitude;

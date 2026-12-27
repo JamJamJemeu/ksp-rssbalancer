@@ -28,7 +28,7 @@ namespace RSSBalancer
         private double qMax;
         private bool holdAttitude;
         private double holdHeading, holdPitch;
-        private enum Hold { SurfaceNorth, Orbit, SrfVel, Inertial, Climb }
+        private enum Hold { SurfaceNorth, Orbit, SrfVel, Inertial, Climb, Insert }
         private double climbMax = 35, climbQa = 8000, climbCmd = double.NaN;   // 1.71: „orient = climb” – start rakiety z powietrza
         private Hold holdMode = Hold.SurfaceNorth;
         private Vector3d holdDir = Vector3d.forward;

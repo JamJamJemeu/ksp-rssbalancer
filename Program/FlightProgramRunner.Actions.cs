@@ -176,6 +176,16 @@ namespace RSSBalancer
                             climbCmd = double.NaN; holdMode = Hold.Climb; holdAttitude = true;
                             FlightLogger.Event("Wznoszenie z powietrza: nos do " + climbMax.ToString("0", Inv) + "° nad horyzontem, q·α ≤ " + climbQa.ToString("0", Inv) + " Pa·rad");
                         }
+                        else if (w[0] == "insert")
+                        {
+                            // 1.71.3: „orient = insert <km>” – własne naprowadzanie w próżni na orbitę kołową <km> (II stopień Spirali; MechJeb PVG
+                            // z tego stanu nie znajdował rozwiązania – „Unstable Guidance”, gaz 0, loty 27.12 03:05 i 04:24). Model insert.py:
+                            // ze stanu z lotu 04:24 orbita 200 × 187 km, zostaje 1830 m/s. Gaz 1, wyłączenie, gdy perygeum ≥ cel − 15 km.
+                            insTarget = (w.Length > 1 ? Num(w[1], 200) : 200) * 1000; insDone = false; nextClimbLog = 0;
+                            holdMode = Hold.Insert; holdAttitude = true;
+                            FlightInputHandler.state.mainThrottle = 1f;
+                            FlightLogger.Event("Wejście na orbitę (własne naprowadzanie): cel " + (insTarget / 1000).ToString("0", Inv) + " km kołowa");
+                        }
                         else if (w[0] == "srfvel")
                         {
                             // jak SmartASS „Surface prograde”: pochylenie (kąt natarcia), odchylenie, przechylenie względem wektora prędkości
