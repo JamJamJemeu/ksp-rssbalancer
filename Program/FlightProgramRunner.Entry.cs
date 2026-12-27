@@ -384,6 +384,9 @@ namespace RSSBalancer
                     args = new object[ps.Length];
                     args[0] = holdHeading; args[1] = holdPitch; args[2] = 0.0; args[3] = this;
                     for (int i = 4; i < ps.Length; i++) args[i] = ps[i].HasDefaultValue ? ps[i].DefaultValue : (object)true;
+                    // 1.71.3: przy własnym naprowadzaniu II stopnia przechylenie wolne – jeden RD-II nim nie steruje, a trzymanie 0°
+                    // samym RCS dawało drganie odchylenia i przechylenia od ±1 do ±1 i 0,23 jedn./s monopropelentu (lot 27.12 14:36)
+                    if (holdMode == Hold.Insert) for (int i = 4; i < ps.Length; i++) if (ps[i].Name == "AxisCtrlRoll") args[i] = false;
                 }
                 else if (holdMode == Hold.Inertial && ps.Length == 3 && ps[0].ParameterType == typeof(Vector3d) && refType != null)
                 {

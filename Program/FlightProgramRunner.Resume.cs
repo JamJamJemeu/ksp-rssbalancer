@@ -11,21 +11,45 @@ namespace RSSBalancer
     public partial class FlightProgramRunner
     {
         private static string ResumePath { get { return Path.Combine(Paths.PluginData, "wznowienie.cfg"); } }
-        private bool resumeChecked, resumeReady;
+        private bool resumeChecked, resumeReady, resumeSkipSave;
 
-        private void WriteResume()
+        private void WriteResume() { WriteResume("przed_zwolnieniem", 0); }
+
+        /// <summary>Wpis wznowienia dla zapisu <paramref name="save"/>: po wczytaniu tego zapisu (ten sam statek, ten sam czas gry)
+        /// program wraca w kroku <paramref name="step"/>. Jeden wpis na nazwę zapisu.</summary>
+        private void WriteResume(string save, int step)
         {
             try
             {
+                ConfigNode root = File.Exists(ResumePath) ? ConfigNode.Load(ResumePath) : null;
+                ConfigNode keep = new ConfigNode();
+                if (root != null) foreach (ConfigNode o in root.GetNodes("WZNOWIENIE")) if (o.GetValue("save") != save) keep.AddNode(o);
                 ConfigNode n = new ConfigNode("WZNOWIENIE");
-                n.AddValue("save", "przed_zwolnieniem");
+                n.AddValue("save", save);
                 n.AddValue("vessel", vessel.persistentId.ToString());
                 n.AddValue("ut", Planetarium.GetUniversalTime().ToString("R", Inv));
                 n.AddValue("program", Running != null ? Running.name : "");
-                n.AddValue("step", Current.ToString(Inv));
-                ConfigNode root = new ConfigNode(); root.AddNode(n); root.Save(ResumePath);
+                n.AddValue("step", step.ToString(Inv));
+                keep.AddNode(n); keep.Save(ResumePath);
             }
             catch (Exception e) { FlightLogger.Event("Wznowienie: zapis pliku nie wyszedł – " + e.Message); }
+        }
+
+        /// <summary>„save = nazwa” w kroku programu: zapis gry pod stałą nazwą (wczytanie: Alt+F9) + wpis wznowienia w tym kroku.
+        /// Przy wznowieniu z tego zapisu krok wykonuje się znowu, ale bez ponownego zapisu.</summary>
+        private void SaveAtStep(string name)
+        {
+            name = name.Trim();
+            if (name.Length == 0) return;
+            if (resumeSkipSave) { resumeSkipSave = false; FlightLogger.Event("Wznowienie: zapis „" + name + "” pominięty (wczytany przed chwilą)"); return; }
+            try
+            {
+                GamePersistence.SaveGame(HighLogic.CurrentGame.Updated(GameScenes.FLIGHT), name, HighLogic.SaveFolder, SaveMode.OVERWRITE);
+                WriteResume(name, Current);
+                FlightLogger.Event("Zapis gry: " + name + " (wczytanie: Alt+F9 → " + name + "; program wróci sam w kroku „" + Running.steps[Current].name + "”)");
+                ScreenMessages.PostScreenMessage("Zapis gry: " + name, 4f, ScreenMessageStyle.UPPER_LEFT);
+            }
+            catch (Exception e) { FlightLogger.Event("Zapis gry „" + name + "” nie wyszedł: " + e.Message); }
         }
 
         private void Update()
@@ -41,17 +65,25 @@ namespace RSSBalancer
         {
             if (!File.Exists(ResumePath) || Active) return;
             ConfigNode root = ConfigNode.Load(ResumePath);
-            ConfigNode n = root != null ? root.GetNode("WZNOWIENIE") : null;
+            if (root == null) return;
+            ConfigNode n = null;
+            foreach (ConfigNode o in root.GetNodes("WZNOWIENIE"))
+            {
+                uint pid; double ut;
+                if (!uint.TryParse(o.GetValue("vessel"), out pid) || pid != v.persistentId) continue;
+                if (!double.TryParse(o.GetValue("ut"), System.Globalization.NumberStyles.Float, Inv, out ut) || Math.Abs(Planetarium.GetUniversalTime() - ut) > 10) continue;
+                n = o; break;
+            }
             if (n == null) return;
-            uint pid; double ut;
-            if (!uint.TryParse(n.GetValue("vessel"), out pid) || pid != v.persistentId) return;
-            if (!double.TryParse(n.GetValue("ut"), System.Globalization.NumberStyles.Float, Inv, out ut) || Math.Abs(Planetarium.GetUniversalTime() - ut) > 10) return;
-            string name = n.GetValue("program") ?? "";
+            string name = n.GetValue("program") ?? "", save = n.GetValue("save") ?? "";
+            int step = (int)Num(n.GetValue("step"), 0);
             FlightPrograms.Program p = FlightPrograms.Programs.Find(x => string.Equals(x.name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
             if (p == null) { ScreenMessages.PostScreenMessage("Wznowienie: nie ma programu „" + name + "” – uruchom go sam", 8f, ScreenMessageStyle.UPPER_CENTER, Color.yellow); return; }
-            resumeReady = true;
+            resumeReady = save == "przed_zwolnieniem";
             Begin(p);
-            FlightLogger.Event("Wznowienie po wczytaniu „przed_zwolnieniem”: program „" + p.name + "” – od razu „gotowy do zwolnienia”");
+            if (step > 0 && step < p.steps.Count) { Current = step; resumeSkipSave = true; }
+            FlightLogger.Event("Wznowienie po wczytaniu „" + save + "”: program „" + p.name + "”, krok „" + p.steps[Math.Min(step, p.steps.Count - 1)].name + "”" + (resumeReady ? " – od razu „gotowy do zwolnienia”" : ""));
+            ScreenMessages.PostScreenMessage("Wznowiono program „" + p.name + "” (" + save + ")", 6f, ScreenMessageStyle.UPPER_CENTER);
         }
 
         /// <summary>Wołane w rozpędzaniu zaraz po starcie wznoszenia: przy wznowieniu pomija rozpędzanie i podciąganie.</summary>

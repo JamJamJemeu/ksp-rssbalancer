@@ -414,9 +414,25 @@ namespace RSSBalancer
 
             if (!gearDone && hr < vp.gearH)
             {
-                gearDone = true;
+                // 1.71.3: poza grupą Gear wypuszczam też bezpośrednio każde schowane koło (MiG-105: podwozie w grupie Custom07),
+                // „wypuszczone” dopiero, gdy wszystkie są w stanie Deployed
+                gearDone = true; gearWaitUT = Planetarium.GetUniversalTime();
                 vessel.ActionGroups.SetGroup(KSPActionGroup.Gear, true);
-                FlightLogger.Event("Podwozie wypuszczone");
+                int n = 0;
+                foreach (Part p in vessel.parts)
+                    foreach (ModuleWheels.ModuleWheelDeployment w in p.FindModulesImplementing<ModuleWheels.ModuleWheelDeployment>())
+                        if (w.fsm != null && w.fsm.currentStateName == "Retracted") { w.ActionToggle(KSPActionType.Activate); n++; }
+                FlightLogger.Event("Podwozie: wypuszczanie (h " + hr.ToString("F0", Inv) + " m" + (n > 0 ? ", kół wypuszczanych bezpośrednio: " + n : "") + ")");
+                gearReported = false;
+            }
+            if (gearDone && !gearReported)
+            {
+                int down = 0, all = 0;
+                foreach (Part p in vessel.parts)
+                    foreach (ModuleWheels.ModuleWheelDeployment w in p.FindModulesImplementing<ModuleWheels.ModuleWheelDeployment>())
+                    { all++; if (w.fsm != null && w.fsm.currentStateName == "Deployed") down++; }
+                if (all == 0 || down == all) { gearReported = true; FlightLogger.Event("Podwozie wypuszczone" + (all > 0 ? " (" + all + " kół)" : "")); }
+                else if (Planetarium.GetUniversalTime() - gearWaitUT > 20) { gearReported = true; FlightLogger.Event("UWAGA: podwozie nie wypuszczone – " + down + "/" + all + " kół po 20 s"); ScreenMessages.PostScreenMessage("PODWOZIE NIE WYPUSZCZONE: " + down + "/" + all, 10f, ScreenMessageStyle.UPPER_CENTER, Color.red); }
             }
             if (Planetarium.GetUniversalTime() > nextALog) { nextALog = Planetarium.GetUniversalTime() + 10; FlightLogger.Event("Podejście: " + approachPhase + " d=" + (d / 1000).ToString("F1", Inv) + " km h=" + h.ToString("F0", Inv) + " m v=" + vessel.srfSpeed.ToString("F0", Inv)); }
             approachPhase += "  do progu " + (dThr / 1000).ToString("F1", Inv) + " km, d=" + (d / 1000).ToString("F1", Inv) + " km  h=" + h.ToString("F0", Inv) + " m  boczna=" + y.ToString("F0", Inv) + " m";

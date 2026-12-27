@@ -39,7 +39,7 @@ namespace RSSBalancer
         private double attError = 180;
 
         // --- podejście i lądowanie (MechJeb Aircraft Autopilot) ---
-        private bool approachOn, rwySet, gearDone, landedDone;
+        private bool approachOn, rwySet, gearDone, landedDone, gearReported = true; private double gearWaitUT;
         private double rwyLatA, rwyLonA, rwyLatB, rwyLonB, rwyAlt;
         private Vector3d thrPos, rwyDir;     // próg pasa (świat, względem ciała) i kierunek lądowania (jednostkowy)
         private double rwyHeading;
@@ -267,6 +267,37 @@ namespace RSSBalancer
                 AskRendezvousWindow(p.node.GetValue("rendezvousTarget"));
         }
 
+        private double burnOnSince = double.NaN, burnNoThrustSince = double.NaN;
+
+        /// <summary>1.71.3: impuls („burn = on”) bez ciągu przy pełnym gazie przez 3 s = koniec paliwa (MiG-105 27.12 14:47: monopropelent
+        /// skończył się w połowie hamowania, perygeum 126 zamiast 60 km – program wisiał w kroku impulsu i blokował warp).
+        /// Wyłącza impuls, gaz, RCS i orientację, zatrzymuje program i mówi, co zostało.</summary>
+        private void BurnFuelWatch()
+        {
+            double now = Planetarium.GetUniversalTime();
+            if (double.IsNaN(burnOnSince)) burnOnSince = now;
+            bool full = FlightInputHandler.state.mainThrottle > 0.9f;
+            if (!full || now - burnOnSince < 3 || EngineThrustKN() > 0.01) { burnNoThrustSince = double.NaN; return; }
+            if (double.IsNaN(burnNoThrustSince)) { burnNoThrustSince = now; return; }
+            if (now - burnNoThrustSince < 3) return;
+            Orbit o = vessel.orbit;
+            string msg = "IMPULS PRZERWANY – silnik bez ciągu przy pełnym gazie (koniec paliwa?). Orbita " + (o.PeA / 1000).ToString("F0", Inv) + " × " + (o.ApA / 1000).ToString("F0", Inv) + " km";
+            burnOn = false; burnOnSince = double.NaN; burnNoThrustSince = double.NaN; FlightInputHandler.state.mainThrottle = 0f;
+            vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, false);
+            ScreenMessages.PostScreenMessage(msg + "\nProgram zatrzymany, RCS wyłączone", 15f, ScreenMessageStyle.UPPER_CENTER, Color.red);
+            FlightLogger.Event(msg + " – impuls, RCS i program wyłączone (" + FuelSummary() + ")");
+            Stop();
+        }
+
+        private string FuelSummary()
+        {
+            var tot = new Dictionary<string, double>();
+            foreach (Part p in vessel.parts) foreach (PartResource r in p.Resources) { double a; tot.TryGetValue(r.resourceName, out a); tot[r.resourceName] = a + r.amount; }
+            var sb = new System.Text.StringBuilder();
+            foreach (var kv in tot) if (kv.Key == "MonoPropellant" || kv.Key == "LiquidFuel" || kv.Key == "Oxidizer" || kv.Key == "LqdHydrogen") sb.Append((sb.Length > 0 ? ", " : "") + kv.Key + " " + kv.Value.ToString("F1", Inv));
+            return sb.Length > 0 ? sb.ToString() : "brak paliwa";
+        }
+
         private bool AscentEnabledSafe() { try { return vessel != null && AscentEnabled(); } catch { return false; } }
 
         private static string StopCaller()
@@ -371,6 +402,7 @@ namespace RSSBalancer
             BlocksTick();
             WarpNeighbourGuard();
             if (burnOn) FlightInputHandler.state.mainThrottle = holdAttitude && attError < Tun.D("burn.alignedTol") ? 1f : 0f;
+            if (burnOn) BurnFuelWatch(); else burnNoThrustSince = double.NaN;
             // Bezpieczne zatrzymanie warpa przed impulsem. Do 1.30 było tu natychmiastowe SetRate(0) przy „tin < 20 + 3·krok”
             // – przy warpie ×100 000 to wypadało godziny przed impulsem, a nagłe zrzucenie warpa z takiej prędkości
             // (powtarzane, bo warp znów ruszał) psuło orbitę: lot 22:11 155×155 → 173×136 km, lot 23:14 251×263 → 484×42 km.

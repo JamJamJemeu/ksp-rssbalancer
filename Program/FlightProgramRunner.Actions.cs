@@ -218,7 +218,7 @@ namespace RSSBalancer
                     }
                     else if (key == "burn")
                     {
-                        burnOn = val == "on";
+                        burnOn = val == "on"; burnOnSince = double.NaN; burnNoThrustSince = double.NaN;
                         if (!burnOn) FlightInputHandler.state.mainThrottle = 0f;
                     }
                     else if (key == "pattern")
@@ -240,6 +240,15 @@ namespace RSSBalancer
                         string[] w = val.ToLowerInvariant().Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
                         double lead = w.Length > 1 ? Num(w[1], 300) : 300;
                         { double nd; Vessel nv; if (NearestNeighbour(out nd, out nv) < SepSafeDist) throw new Exception("obok jest „" + nv.vesselName + "” (" + nd.ToString("F0") + " m) – warp zablokowany, żeby po wyjściu z warpa nie zderzyć się z nim"); }
+                        if (w.Length > 0 && w[0] == "alt")
+                        {
+                            // 1.71.3: warpto = alt <km> <s przed> – do chwili zejścia na wysokość <km> (po impulsie hamującym, przed wejściem)
+                            double km = w.Length > 1 ? Num(w[1], 140) : 140, ld = w.Length > 2 ? Num(w[2], 60) : 60;
+                            double tAlt = TimeToAltitudeDown(km * 1000);
+                            if (double.IsNaN(tAlt)) FlightLogger.Event("Program lotu: warpto alt – orbita nie schodzi poniżej " + km.ToString("0", Inv) + " km");
+                            else if (tAlt > ld + 5) { ProgWarpTo(Planetarium.GetUniversalTime() + tAlt - ld); FlightLogger.Event("Program lotu: przyspieszam czas do " + km.ToString("0", Inv) + " km (za " + KSPUtil.PrintTimeCompact(tAlt, false) + ")"); }
+                            continue;
+                        }
                         if (w.Length > 0 && (w[0] == "ap" || w[0] == "pe"))
                         {
                             // warpto = ap <s przed apogeum> / pe <s przed perygeum>
@@ -250,11 +259,20 @@ namespace RSSBalancer
                         {
                             double tin = DeorbitIn();
                             if (double.IsNaN(tin)) throw new Exception("brak planu zejścia: " + PlanInfo);
+                            // 1.71.3: paliwo na impuls (Δv z planu, masa, Isp silników) + zapas na RCS – inaczej pytanie, zanim ruszy warp
+                            string fuelMsg = FuelShortForDv(planDv);
+                            if (fuelMsg != null)
+                            {
+                                FlightLogger.Event("Program lotu: " + fuelMsg + " – pytam, czy lecieć");
+                                FuelDialog(fuelMsg, lead);
+                                LastMessage += "\nPlan: " + PlanInfo; continue;
+                            }
                             if (tin > lead + 5) ProgWarpTo(planUT - lead);
                             LastMessage += "\nPlan: " + PlanInfo;
                             FlightLogger.Event("Program lotu: plan zejścia – " + PlanInfo);
                         }
                     }
+                    else if (key == "save") SaveAtStep(val);      // 1.71.3: zapis gry pod stałą nazwą + wznowienie w tym kroku
                     else if (key == "program") pendingProgram = val.Trim();
                     else if (key == "rendezvous") LastMessage += "\n" + StartRendezvous(val.Trim());
                     else if (key == "askProgram" || key == "askprogram") AskProgram(val.Trim());
@@ -348,6 +366,76 @@ namespace RSSBalancer
                 }
             }
             return dec;
+        }
+
+        /// <summary>null, gdy paliwa wystarczy na Δv impulsu (Isp próżniowe zapalonych silników, ciężarowo ważone; bez zapalonych –
+        /// wszystkie z monopropelentem) z zapasem burn.rcsReserve jedn. monopropelentu na RCS; inaczej opis braku.</summary>
+        /// <summary>Czas [s] do pierwszego zejścia poniżej wysokości h na obecnej orbicie (próbkowanie co 5 s, potem dokładnie), NaN gdy nie schodzi.</summary>
+        private double TimeToAltitudeDown(double h)
+        {
+            Orbit o = vessel.orbit; double now = Planetarium.GetUniversalTime(), R = vessel.mainBody.Radius;
+            if (o == null || o.PeA > h) return double.NaN;
+            double per = o.eccentricity < 1 ? o.period : 86400, prev = o.getRelativePositionAtUT(now).magnitude - R;
+            if (prev < h) return 0;
+            for (double t = 5; t <= per + 5; t += 5)
+            {
+                double a = o.getRelativePositionAtUT(now + t).magnitude - R;
+                if (a < h)
+                {
+                    double lo = t - 5, hi = t;
+                    for (int i = 0; i < 20; i++) { double mid = 0.5 * (lo + hi); if (o.getRelativePositionAtUT(now + mid).magnitude - R < h) hi = mid; else lo = mid; }
+                    return hi;
+                }
+            }
+            return double.NaN;
+        }
+
+        private string FuelShortForDv(double dv)
+        {
+            if (double.IsNaN(dv) || dv <= 0) return null;
+            var engines = new List<ModuleEngines>();
+            foreach (Part p in vessel.parts) foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>()) if (e.EngineIgnited) engines.Add(e);
+            if (engines.Count == 0)
+                foreach (Part p in vessel.parts) foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>()) if (e.propellants.Exists(x => x.name == "MonoPropellant")) engines.Add(e);
+            if (engines.Count == 0) return null;
+            double tSum = 0, tIsp = 0; var ratio = new Dictionary<string, double>();
+            foreach (ModuleEngines e in engines)
+            {
+                double isp = e.atmosphereCurve.Evaluate(0f); if (isp <= 0) continue;
+                tSum += e.maxThrust; tIsp += e.maxThrust / isp;
+                foreach (Propellant pr in e.propellants) { if (pr.name == "IntakeAir") continue; double r; ratio.TryGetValue(pr.name, out r); ratio[pr.name] = r + pr.ratio * e.maxThrust; }
+            }
+            if (tSum <= 0 || ratio.Count == 0) return null;
+            double ispAvg = tSum / tIsp, m0 = vessel.GetTotalMass();
+            double massNeed = m0 * (1 - Math.Exp(-dv / (ispAvg * 9.80665)));
+            double setMass = 0;
+            foreach (var kv in ratio) { PartResourceDefinition d = PartResourceLibrary.Instance.GetDefinition(kv.Key); if (d != null) setMass += kv.Value * d.density; }
+            if (setMass <= 0) return null;
+            double reserve = Tun.D("burn.rcsReserve");
+            var sb = new System.Text.StringBuilder(); bool shortOf = false;
+            foreach (var kv in ratio)
+            {
+                double need = massNeed / setMass * kv.Value + (kv.Key == "MonoPropellant" ? reserve : 0), have = 0;
+                foreach (Part p in vessel.parts) foreach (PartResource r in p.Resources) if (r.resourceName == kv.Key) have += r.amount;
+                sb.Append((sb.Length > 0 ? "; " : "") + kv.Key + ": jest " + have.ToString("F1", Inv) + ", trzeba " + need.ToString("F1", Inv) + (kv.Key == "MonoPropellant" && reserve > 0 ? " (w tym " + reserve.ToString("0", Inv) + " na RCS)" : ""));
+                if (have < need) shortOf = true;
+            }
+            FlightLogger.Event("Paliwo na impuls " + dv.ToString("F0", Inv) + " m/s (Isp " + ispAvg.ToString("F0", Inv) + " s, " + m0.ToString("F2", Inv) + " t): " + sb);
+            return shortOf ? "ZA MAŁO PALIWA na impuls " + dv.ToString("F0", Inv) + " m/s – " + sb : null;
+        }
+
+        private void FuelDialog(string msg, double lead)
+        {
+            if (TimeWarp.CurrentRateIndex > 0) TimeWarp.SetRate(0, true);
+            PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new MultiOptionDialog("rssbFuelShort", msg + "\n\nImpuls może się nie skończyć – statek zostanie na orbicie albo wejdzie za płytko.", "Za mało paliwa na impuls", HighLogic.UISkin,
+                    new DialogGUIButton("Leć mimo to", () =>
+                    {
+                        FlightLogger.Event("Program lotu: za mało paliwa – pilot: lecę mimo to");
+                        if (Active && !double.IsNaN(planUT) && planUT - Planetarium.GetUniversalTime() > lead + 5) ProgWarpTo(planUT - lead);
+                    }),
+                    new DialogGUIButton("Zatrzymaj program", () => { FlightLogger.Event("Program lotu: za mało paliwa – pilot: zatrzymaj"); Stop(); })),
+                false, HighLogic.UISkin);
         }
 
         internal static int FireSkippedDecouplers(Vessel v)
