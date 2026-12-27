@@ -19,6 +19,17 @@ namespace RSSBalancer
         //    początek zakrętu zależny od TWR; MechJeb sam odpala pierwszy stopień i zwalnia klamry;
         // 3) gdy MechJeb skończy (albo zabraknie mu paliwa, orbita suborbitalna/krzywa) – nasz „orbittarget” domyka orbitę.
         private enum AO { None, Ascent, Finish, Done, Failed }
+        private string aoPendingVal; private double aoPendingUntil, aoNoThrustSince = double.NaN; private bool aoRestarted;
+
+        /// <summary>1.71.3: odłożony start autoOrbit (czekanie na policzenie Δv po przełączeniu statku) – wołane co klatkę.</summary>
+        private void AutoOrbitPendingTick()
+        {
+            if (aoPendingVal == null || aoPhase != AO.None || vessel == null) return;
+            if (Time.frameCount % 10 != 0) return;
+            string v = aoPendingVal;
+            string r = StartAutoOrbit(v);
+            if (aoPendingVal == null) { LastMessage += "\n" + r; FlightLogger.Event("Start na orbitę: Δv policzone – MechJeb włączony"); }
+        }
         private bool aoFinishAfterSep;
         /// <summary>Manewr ratunkowy (tor suborbitalny) – bez czekania na odejście od stopnia i bez warpa.</summary>
         private bool mUrgent;
@@ -79,6 +90,16 @@ namespace RSSBalancer
             // --- analiza
             double need = DeltaVPlanner.ToOrbit(b, peKm * 1000, apKm * 1000, inc);
             double vac; StockDeltaV.TotalVacFrom(aoLastStage, out vac);
+            // 1.71.3: w locie, tuż po rozdzieleniu/przełączeniu statku, Δv (stock i MechJeba) jest jeszcze nie policzone (lot 27.12 03:05:
+            // PVG włączony 0,1 s po przełączeniu przy „Δv 0 m/s” – „Unstable Guidance”, gaz 0, II stopień nie odpalił). Czekam do 15 s.
+            if (!vessel.Landed && vessel.situation != Vessel.Situations.PRELAUNCH && vac < 1)
+            {
+                double nowP = Planetarium.GetUniversalTime();
+                if (aoPendingVal == null) { aoPendingVal = val ?? ""; aoPendingUntil = nowP + 15; FlightLogger.Event("Start na orbitę: Δv statku jeszcze nie policzone – czekam z MechJebem"); }
+                if (nowP < aoPendingUntil) { aoPhase = AO.None; return "Start na orbitę: czekam na obliczenie Δv…"; }
+                FlightLogger.Event("Start na orbitę: Δv nadal 0 po 15 s – włączam MechJeba mimo to");
+            }
+            aoPendingVal = null;
             double twr = StockDeltaV.LiftoffTwr();
             List<string> rep = new List<string>();
             rep.Add("Cel: orbita " + OrbitLabel(peKm, apKm) + (fromUi ? " (wpisana w zakładce)" : "") + ", nachylenie " + inc.ToString("F1", Inv) + "°" + incNote + "; potrzeba ≈ " + need.ToString("F0", Inv) + " m/s");
@@ -159,7 +180,7 @@ namespace RSSBalancer
                 rep.Add("MechJeb: " + kv.Key + " = " + kv.Value + (okSet ? "" : " – NIE PRZYJĘTO (zła nazwa pola?)"));
             }
             string mj = MechJebAscent(true);
-            aoPhase = AO.Ascent; aoStartUT = Planetarium.GetUniversalTime(); nextAoLog = 0;
+            aoPhase = AO.Ascent; aoStartUT = Planetarium.GetUniversalTime(); nextAoLog = 0; aoRestarted = false; aoNoThrustSince = double.NaN;
             // 1.58: loty Sojuza T do MIR DOS (1.12.2026) – z celem wybranym w KSP MechJeb po odrzucie bloków skręcał
             // (ster odchylenia −1, kurs 62° → 282°), bez celu ta sama rakieta leciała prosto. Na czas wznoszenia cel odznaczamy.
             if (Tun.D("ao.clearTarget") > 0 && vessel.targetObject != null)
@@ -372,6 +393,19 @@ namespace RSSBalancer
                 // Odpala tylko, gdy NASTĘPNY stage to dokładnie ten z listy – jeśli już poszedł (MechJeb, ręcznie), pomija.
                 StageEventsTick();
                 PartEventsTick();
+                // 1.71.3: strażnik – MechJeb włączony, silnik zapalony, a ciągu brak (gaz 0) przez 8 s poniżej orbity: jednorazowy restart
+                // MechJeba (lot 27.12 03:05: PVG z niepoliczonymi stopniami trzymał gaz 0 przez cały lot II stopnia)
+                if (aoPhase == AO.Ascent && now - aoStartUT > 5 && AscentEnabled() && AnyEngineLit() && EngineThrustKN() < 0.01 && o.PeA < atmTop)
+                {
+                    if (double.IsNaN(aoNoThrustSince)) aoNoThrustSince = now;
+                    else if (now - aoNoThrustSince > 8 && !aoRestarted)
+                    {
+                        aoRestarted = true; aoNoThrustSince = double.NaN;
+                        FlightLogger.Event("Start na orbitę: MechJeb trzyma gaz 0 przy zapalonym silniku (" + AscentStatus() + ") – restart MechJeba");
+                        MechJebAscent(false); MechJebAscent(true); aoStartUT = now;
+                    }
+                }
+                else aoNoThrustSince = double.NaN;
                 bool mjOff = now - aoStartUT > 10 && !AscentEnabled();
                 bool fuelOut = now - aoStartUT > 30 && EngineThrustKN() < 0.01 && vessel.currentStage <= aoLastStage && vessel.altitude > atmTop;
                 bool inOrbit = o.PeA > atmTop + 5000 && EngineThrustKN() < 0.01 && now - aoStartUT > 30;

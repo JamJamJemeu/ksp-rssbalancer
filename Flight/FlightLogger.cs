@@ -61,6 +61,15 @@ namespace RSSBalancer
             if (instance != null) instance.AddEvent(text);
         }
 
+        /// <summary>1.71.3: dziennik leci dalej w tym samym pliku na statku powstałym z rozdzielenia (przy starym statku – korzeniu – nie
+        /// zostało sterowania; lot 27.12 03:05: po odrzucie I stopnia dziennik zapisywał pusty I stopień, 4,4 t, zamiast rakiety).</summary>
+        public static void Follow(Vessel v)
+        {
+            if (instance == null || instance.writer == null || v == null || instance.vessel == v) return;
+            instance.AddEvent("dziennik: dalej na „" + v.vesselName + "” (" + v.parts.Count + " części, " + N(v.GetTotalMass(), 2) + " t)");
+            instance.vessel = v;
+        }
+
         /// <summary>Włącza dziennik dla statku już w locie (np. program lotu uruchomiony na orbicie po wczytaniu zapisu).</summary>
         public static void StartFor(Vessel v)
         {

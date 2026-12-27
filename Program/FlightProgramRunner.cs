@@ -76,6 +76,7 @@ namespace RSSBalancer
             splitNew.Clear();
             if (to == null) return;
             FlightLogger.Event("Program lotu: przy „" + vessel.vesselName + "” nie zostało sterowania – przełączam na „" + to.vesselName + "” (" + to.parts.Count + " części), program leci dalej");
+            FlightLogger.Follow(to);
             adoptTo = to; adoptUntil = Time.realtimeSinceStartup + 5f;
             try { FlightGlobals.ForceSetActiveVessel(to); } catch (Exception e) { FlightLogger.Event("Przełączenie nieudane: " + e.Message); }
         }
@@ -287,7 +288,7 @@ namespace RSSBalancer
             steerHdg = double.NaN;
             if (burnOn) { burnOn = false; FlightInputHandler.state.mainThrottle = 0f; }
             if (mph != MPh.None && mph != MPh.Done) FlightInputHandler.state.mainThrottle = 0f;
-            mph = MPh.None; mUrgent = false; aoFinishAfterSep = false;
+            mph = MPh.None; mUrgent = false; aoFinishAfterSep = false; aoPendingVal = null;
             StopRendezvous();
             RcsCoastGuard(false);    // 1.60.1: RCS wyłączony na czas czekania wraca po zatrzymaniu programu
             StopBlocks();
@@ -352,6 +353,7 @@ namespace RSSBalancer
             if (holdAttitude) HoldAttitude();
             if (!approachOn && vessel.mainBody.atmosphere && vessel.altitude < vessel.mainBody.atmosphereDepth) { double e1, v1, a1; StallLevel = StallCheck(out e1, out v1, out a1); }
             if (approachOn) Approach();
+            AutoOrbitPendingTick();
             if (aoPhase == AO.Ascent || aoPhase == AO.Finish) AutoOrbitTick();
             if (aoHeldTarget != null && aoPhase != AO.Ascent && aoPhase != AO.Finish) RestoreAscentTarget(aoPhase == AO.Done ? "na orbicie" : "koniec wznoszenia");
             if (mph != MPh.None && mph != MPh.Done) Maneuver();
