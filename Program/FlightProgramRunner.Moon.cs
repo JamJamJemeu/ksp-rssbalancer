@@ -38,6 +38,25 @@ namespace RSSBalancer
         string[] mjArgs = new string[0];
         ConfigNode blkNode;
 
+        /// <summary>
+        /// 1.72.3: numer stage'a – liczba albo „part:regex” = stage, w którym zapala się / odpala część o tej nazwie (największy
+        /// inverseStage pasujących części). KSP przy wczytaniu statku potrafi przenumerować stage'e (N1 z wieżą: wszystko o 1 niżej),
+        /// więc programy wskazują stopnie po częściach, nie po numerach.
+        /// </summary>
+        int StageSpec(string v, int def)
+        {
+            if (v == null) return def;
+            v = v.Split(new[] { "//" }, StringSplitOptions.None)[0].Trim();
+            if (!v.StartsWith("part:", StringComparison.OrdinalIgnoreCase)) return (int)Num(v, def);
+            System.Text.RegularExpressions.Regex rx = new System.Text.RegularExpressions.Regex(v.Substring(5).Trim(), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            int best = int.MinValue;
+            if (vessel != null)
+                foreach (Part p in vessel.parts)
+                    if (p != null && p.partInfo != null && rx.IsMatch(p.partInfo.name) && p.inverseStage > best) best = p.inverseStage;
+            if (best == int.MinValue) { FlightLogger.Event("Program lotu: brak części „" + v.Substring(5).Trim() + "” – stage " + def); return def; }
+            return best;
+        }
+
         static CelestialBody FindBody(string n)
         {
             if (string.IsNullOrEmpty(n)) return null;
@@ -107,7 +126,7 @@ namespace RSSBalancer
                 mjArgs = val.Trim().Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
                 string kind = mjArgs.Length > 0 ? mjArgs[0].ToLowerInvariant() : "";
                 BlkStart("mjnode", "MechJeb: " + val.Trim());
-                mjStageLimit = (int)StepNum(n, "stageLimit", -1); mjStageNextUT = double.NaN; blkNode = n;
+                mjStageLimit = n.HasValue("stageLimit") ? StageSpec(n.GetValue("stageLimit"), -1) : -1; mjStageNextUT = double.NaN; blkNode = n;
                 mjBody = null;
                 if (kind == "transfer" || kind == "correction" || kind == "circularize")
                 {

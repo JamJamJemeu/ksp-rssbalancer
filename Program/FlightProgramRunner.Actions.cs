@@ -123,7 +123,7 @@ namespace RSSBalancer
                     }
                     else if (key == "stageTo")
                     {
-                        int to = (int)Num(val, 0);
+                        int to = StageSpec(val, vessel.currentStage);
                         for (int i = 0; i < 10 && vessel.currentStage > to; i++) StageManager.ActivateNextStage();
                     }
                     else if (key == "mechjebPreset")
@@ -291,7 +291,7 @@ namespace RSSBalancer
                         string ls = n.GetValue("lastStage") ?? n.GetValue("laststage");
                         int saved = FlightPrograms.SavedLastStage(vessel.vesselName);
                         aoLastStage = FlightPrograms.LastStageOverride >= 0 ? FlightPrograms.LastStageOverride
-                                    : saved >= 0 ? saved : ls != null ? Math.Max(0, (int)Num(ls, 0)) : 0;
+                                    : saved >= 0 ? saved : ls != null ? Math.Max(0, StageSpec(ls, 0)) : 0;
                         if (FlightPrograms.LastStageOverride >= 0) FlightPrograms.SaveLastStage(vessel.vesselName, aoLastStage);
                         string sa = FlightPrograms.StageAtOverride ?? FlightPrograms.SavedStageAt(vessel.vesselName) ?? n.GetValue("stageAt");
                         if (FlightPrograms.StageAtOverride != null) FlightPrograms.SaveStageAt(vessel.vesselName, FlightPrograms.StageAtOverride);
