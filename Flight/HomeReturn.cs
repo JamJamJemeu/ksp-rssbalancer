@@ -26,6 +26,59 @@ namespace RSSBalancer
             public string phase = ""; public bool orbiting; public float nextLog;
             public Dictionary<string, double> saved = new Dictionary<string, double>();
             public VesselRanges.Situation oldFlying;
+            public double clear;    // 1.71.3: wysokość korzenia nad najniższą częścią (do postawienia na pasie w tle)
+        }
+
+        /// <summary>Odległość korzenia od najniższego punktu statku w kierunku „brzucha” (samolot z SPH: transform.forward = w dół).</summary>
+        private static double RootClearance(Vessel v)
+        {
+            try
+            {
+                Vector3 down = v.rootPart.transform.forward, root = v.rootPart.transform.position; double m = 0;
+                foreach (Part p in v.parts)
+                    foreach (Collider c in p.GetComponentsInChildren<Collider>())
+                    {
+                        if (c == null || !c.enabled || c.isTrigger) continue;
+                        Bounds bb = c.bounds; Vector3 e = bb.extents;
+                        double d = Vector3.Dot(bb.center - root, down) + Math.Abs(down.x) * e.x + Math.Abs(down.y) * e.y + Math.Abs(down.z) * e.z;
+                        if (d > m) m = d;
+                    }
+                return Math.Max(1.0, Math.Min(15.0, m));
+            }
+            catch { return 3.0; }
+        }
+
+        /// <summary>1.71.3: stawia statek poza fizyką na środku pasu (wylądowany, nosem wzdłuż pasa). KSP trzyma statek wylądowany poza
+        /// fizyką według szer./dług./wys. (VesselPrecalculate.SetLandedPosRot), a przy wczytaniu podnosi go co najmniej do terenu.</summary>
+        private static string BackgroundLand(Vessel v, Airports.Airport a, double clear)
+        {
+            try
+            {
+                CelestialBody b = v.mainBody;
+                double lat = a.Lat, lon = a.Lon, hdg = a.Heading * Math.PI / 180;
+                double terrain = b.pqsController != null ? b.pqsController.GetSurfaceHeight(b.GetRelSurfaceNVector(lat, lon)) - b.Radius : a.alt;
+                double alt = Math.Max(a.alt, terrain) + (clear > 0 ? clear : 3.0) + 0.5;
+                Vector3d up = b.GetSurfaceNVector(lat, lon);
+                Vector3d axis = b.transform.up;
+                Vector3d north = (axis - Vector3d.Dot(axis, up) * up).normalized;
+                Vector3d east = Vector3d.Cross(up, north);
+                Vector3d dir = Math.Cos(hdg) * north + Math.Sin(hdg) * east;
+                Quaternion world = Quaternion.LookRotation(-(Vector3)up, (Vector3)dir);
+                v.Landed = true; v.Splashed = false; v.situation = Vessel.Situations.LANDED;
+                v.latitude = lat; v.longitude = lon; v.altitude = alt;
+                v.srfRelRotation = Quaternion.Inverse(b.bodyTransform.rotation) * world;
+                v.SetPosition(b.GetWorldSurfacePosition(lat, lon, alt));
+                v.SetRotation(world, false);
+                if (v.orbitDriver != null) v.orbitDriver.SetOrbitMode(OrbitDriver.UpdateMode.IDLE);
+                if (v.protoVessel != null)
+                {
+                    v.protoVessel.landed = true; v.protoVessel.splashed = false; v.protoVessel.situation = Vessel.Situations.LANDED;
+                    v.protoVessel.latitude = lat; v.protoVessel.longitude = lon; v.protoVessel.altitude = alt; v.protoVessel.rotation = v.srfRelRotation;
+                }
+                return "poza zasięgiem fizyki – powrót w tle: postawiony na pasie " + a.name + " (" + lat.ToString("F4", System.Globalization.CultureInfo.InvariantCulture) + ", " +
+                       lon.ToString("F4", System.Globalization.CultureInfo.InvariantCulture) + ", h " + alt.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " m, kurs " + a.Heading.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "°)";
+            }
+            catch (Exception e) { FlightLogger.Event("ДОМОЙ: powrót w tle nieudany – " + e.Message); return null; }
         }
 
         public const float HomeRange = 100000f;   // [m] – zasięg wczytania samolotu wracającego (jak PhysicsRangeExtender, tylko dla niego)
@@ -255,10 +308,23 @@ namespace RSSBalancer
             {
                 Job j = jobs[i];
                 if (j.v == null || j.v.state == Vessel.State.DEAD) { Release(j, "statek zniszczony", false); continue; }
-                if (!j.v.loaded)
+                if (j.clear <= 0 && j.v.loaded && !j.v.packed) j.clear = RootClearance(j.v);
+                if (!j.v.loaded || (j.v.packed && FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel != j.v &&
+                    (j.v.GetWorldPos3D() - FlightGlobals.ActiveVessel.GetWorldPos3D()).magnitude > 20000))
                 {
-                    Release(j, "statek poza zasięgiem fizyki – zwiększ zasięg w PhysicsRangeExtender", false);
-                    ScreenMessages.PostScreenMessage("ДОМОЙ: " + j.v.vesselName + " poza zasięgiem – autopilot przerwany", 8f, ScreenMessageStyle.UPPER_CENTER, Color.red);
+                    // 1.71.3: powrót „w tle” – poza zasięgiem fizyki KSP usuwa statek w atmosferze, gdy ciśnienie > 1 kPa (lot 27.12 03:05:
+                    // GSR z dwiema osobami zginął 50 s po wyjściu z zasięgu). Wylądowanego nie usuwa – stawiam go na pasie lotniska ДОМОЙ.
+                    string bg = j.ap0 != null && !j.v.LandedOrSplashed && j.v.mainBody == FlightGlobals.GetHomeBody() ? BackgroundLand(j.v, j.ap0, j.clear) : null;
+                    if (bg == null)
+                    {
+                        Release(j, "statek poza zasięgiem fizyki – zwiększ zasięg w PhysicsRangeExtender", false);
+                        ScreenMessages.PostScreenMessage("ДОМОЙ: " + j.v.vesselName + " poza zasięgiem – autopilot przerwany", 8f, ScreenMessageStyle.UPPER_CENTER, Color.red);
+                    }
+                    else
+                    {
+                        Release(j, bg, false);
+                        ScreenMessages.PostScreenMessage("ДОМОЙ: " + j.v.vesselName + " poza zasięgiem fizyki – wrócił w tle: stoi na pasie " + j.ap0.name, 10f, ScreenMessageStyle.UPPER_CENTER, Color.green);
+                    }
                     continue;
                 }
                 if (j.v.LandedOrSplashed) { Release(j, "samolot na ziemi", true); continue; }
