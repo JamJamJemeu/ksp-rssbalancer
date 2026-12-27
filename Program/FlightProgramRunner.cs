@@ -265,6 +265,8 @@ namespace RSSBalancer
                 AskLaunchWindow(p, p.node.GetValue("launchWindow"));
             else if (vessel.situation == Vessel.Situations.PRELAUNCH && p.node != null && p.node.HasValue("rendezvousTarget"))
                 AskRendezvousWindow(p.node.GetValue("rendezvousTarget"));
+            else if (vessel.situation == Vessel.Situations.PRELAUNCH && p.node != null && p.node.HasValue("moonWindow"))
+                AskMoonWindow(p.node);       // 1.72.1: okno startowe na Księżyc (FlightProgramRunner.Moon.cs)
         }
 
         private double burnOnSince = double.NaN, burnNoThrustSince = double.NaN;

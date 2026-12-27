@@ -326,6 +326,106 @@ namespace RSSBalancer
             return cnt;
         }
 
+
+        // ------------------------------------------------------------------ 1.72.1: okno startowe na Księżyc
+        // Orbita parkingowa ma nachylenie i (51,6° z Bajkonuru) i przechodzi przez wyrzutnię w chwili startu (lot na północny wschód).
+        // Odlot do Księżyca jest tani tylko wtedy, gdy Księżyc W CHWILI PRZYLOTU leży w płaszczyźnie tej orbity – inaczej
+        // MechJeb musi skręcać płaszczyznę (dziesiątki stopni, km/s), a Blok G ma Δv tylko na odlot w płaszczyźnie.
+        // Płaszczyzna obraca się z Ziemią, więc warunek spełniają dwie chwile startu na dobę. Model: Ziemia obraca się pod
+        // migawką „teraz” (ten sam sposób co okno pod lądowanie w dzień), Księżyc z jego orbity (KSP), przelot Hohmanna,
+        // postój na orbicie parkingowej moonCoast [s] przed impulsem.
+        Vector3d MoonDirAt(CelestialBody earth, CelestialBody moon, double ut)
+        {
+            // kierunek do Księżyca w układzie świata „teraz”: wektor z orbity (zup) przeniesiony przez dwie pary wektorów
+            // (oś obrotu Ziemi i obecny kierunek do Księżyca), żeby nie zależeć od obrotu układu świata w KSP
+            double now = Planetarium.GetUniversalTime();
+            Vector3d mz0 = moon.orbit.getRelativePositionAtUT(now), mz = moon.orbit.getRelativePositionAtUT(ut);
+            Vector3d az1 = new Vector3d(0, 0, 1), az2 = Vector3d.Exclude(az1, mz0).normalized, az3 = Vector3d.Cross(az1, az2);
+            Vector3d bw1 = earth.RotationAxis.normalized, mw0 = moon.position - earth.position;
+            Vector3d bw2 = Vector3d.Exclude(bw1, mw0).normalized, bw3 = Vector3d.Cross(bw1, bw2) * moonHand;
+            return (Vector3d.Dot(mz, az1) * bw1 + Vector3d.Dot(mz, az2) * bw2 + Vector3d.Dot(mz, az3) * bw3).normalized;
+        }
+        double moonHand = 1;
+
+        /// <summary>Normalna płaszczyzny orbity parkingowej, gdy start nastąpi w chwili ut (lot na północny wschód, nachylenie inc).</summary>
+        Vector3d ParkNormalAt(CelestialBody b, double lat, double lon, double inc, double ut)
+        {
+            double dLon = b.rotates && b.rotationPeriod > 0 ? 360.0 * (ut - Planetarium.GetUniversalTime()) / b.rotationPeriod : 0;
+            Vector3d p0 = b.GetWorldSurfacePosition(lat, lon + dLon, 0);
+            Vector3d up = (p0 - b.position).normalized;
+            Vector3d east = (b.GetWorldSurfacePosition(lat, lon + dLon + 0.01, 0) - p0).normalized;
+            Vector3d north = (b.GetWorldSurfacePosition(lat + 0.01, lon + dLon, 0) - p0).normalized;
+            double sb = Math.Min(1, Math.Cos(inc * Math.PI / 180) / Math.Cos(lat * Math.PI / 180));
+            Vector3d dir = Math.Sqrt(1 - sb * sb) * north + sb * east;      // azymut z północy: sin β = cos i / cos φ
+            return Vector3d.Cross(up, dir).normalized;
+        }
+
+        /// <summary>Najbliższe okno startowe na Księżyc w ciągu 2 dób: chwila startu, kąt Księżyca od płaszczyzny w chwili przylotu.</summary>
+        bool FindMoonWindow(CelestialBody b, CelestialBody moon, double inc, double parkKm, double coast, out double L, out double tTr)
+        {
+            double now = Planetarium.GetUniversalTime(), lat = vessel.latitude, lon = vessel.longitude;
+            double r1 = b.Radius + parkKm * 1000, a = (r1 + moon.orbit.semiMajorAxis) / 2;
+            tTr = Math.PI * Math.Sqrt(a * a * a / b.gravParameter);
+            double tt = tTr;
+            // kierunek ruchu Księżyca w układzie świata: na wschód (prograde) – sprawdzenie skrętności przeniesienia wektorów
+            moonHand = 1;
+            Vector3d m0 = MoonDirAt(b, moon, now), m1 = MoonDirAt(b, moon, now + 3600);
+            double mLat = b.GetLatitude(moon.position), mLon = b.GetLongitude(moon.position);
+            Vector3d eM = (b.GetWorldSurfacePosition(mLat, mLon + 0.01, 0) - b.GetWorldSurfacePosition(mLat, mLon, 0)).normalized;
+            if (Vector3d.Dot(m1 - m0, eM) < 0) moonHand = -1;
+            Func<double, double> f = t => Vector3d.Dot(ParkNormalAt(b, lat, lon, inc, t), MoonDirAt(b, moon, t + coast + tt));
+            L = double.NaN;
+            double step = 120, t0 = now + 600, f0 = f(t0);
+            for (double t1 = t0 + step; t1 < now + 2 * 86400; t1 += step)
+            {
+                double f1 = f(t1);
+                if (Math.Sign(f1) == Math.Sign(f0)) { t0 = t1; f0 = f1; continue; }
+                double lo = t0, hi = t1, flo = f0;
+                for (int k = 0; k < 30; k++) { double m = (lo + hi) / 2, fm = f(m); if (Math.Sign(fm) == Math.Sign(flo)) { lo = m; flo = fm; } else hi = m; }
+                L = (lo + hi) / 2;
+                return true;
+            }
+            return false;
+        }
+
+        void AskMoonWindow(ConfigNode pn)
+        {
+            CelestialBody b = vessel.mainBody, moon = FindBody(pn.GetValue("moonWindow").Split(new[] { "//" }, StringSplitOptions.None)[0].Trim());
+            if (moon == null || moon.orbit == null || moon.referenceBody != b) { FlightLogger.Event("Okno na Księżyc: nie ma takiego księżyca – start bez okna"); return; }
+            double inc = Num(pn.GetValue("moonWindowInc"), 51.6), park = Num(pn.GetValue("moonWindowPark"), 220), coast = Num(pn.GetValue("moonCoast"), 3600);
+            double L, tTr;
+            double now = Planetarium.GetUniversalTime();
+            if (!FindMoonWindow(b, moon, inc, park, coast, out L, out tTr))
+            {
+                FlightLogger.Event("Okno na Księżyc: nie znaleziono w 2 dobach – start bez okna");
+                PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), "RSSBalancerMoonWindow", "Okno na Księżyc",
+                    "Nie znalazłem okna startowego w 2 dobach. Start teraz – odlot może wymagać dużej zmiany płaszczyzny.", "OK", false, HighLogic.UISkin);
+                return;
+            }
+            double offNow = Math.Asin(Math.Max(-1, Math.Min(1, Vector3d.Dot(ParkNormalAt(b, vessel.latitude, vessel.longitude, inc, now), MoonDirAt(b, moon, now + coast + tTr))))) * 180 / Math.PI;
+            string msg = "Okno startowe na " + moon.bodyName + ": start za " + KSPUtil.PrintTimeCompact(L - now, false) +
+                         " – wtedy orbita " + park.ToString("F0", Inv) + " km / " + inc.ToString("F1", Inv) + "° będzie w płaszczyźnie Księżyca w chwili przylotu (przelot ok. " +
+                         (tTr / 86400).ToString("F1", Inv) + " doby).\nStart teraz: Księżyc " + Math.Abs(offNow).ToString("F0", Inv) + "° od płaszczyzny orbity – odlot byłby dużo droższy.\n\nPrzyspieszyć czas do okna?";
+            FlightLogger.Event("Okno na Księżyc: start za " + KSPUtil.PrintTimeCompact(L - now, false) + ", przelot " + (tTr / 3600).ToString("F0", Inv) + " h, teraz " + offNow.ToString("F1", Inv) + "° od płaszczyzny (skrętność " + moonHand + ")");
+            launchHoldUT = double.PositiveInfinity;
+            double Lc = L;
+            PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new MultiOptionDialog("RSSBalancerMoonWindow", msg, "Okno na Księżyc", HighLogic.UISkin,
+                    new DialogGUIButton("Tak – przyspiesz do okna", () =>
+                    {
+                        launchHoldUT = Lc;
+                        FlightLogger.Event("Okno na Księżyc: wybrano – czekam do startu");
+                        if (Lc - Planetarium.GetUniversalTime() > 60) ProgWarpTo(Lc - 15);
+                    }),
+                    new DialogGUIButton("Nie – start teraz", () =>
+                    {
+                        launchHoldUT = double.NaN;
+                        lastActivation = Planetarium.GetUniversalTime();
+                        FlightLogger.Event("Okno na Księżyc: pominięte – start teraz");
+                    })),
+                false, HighLogic.UISkin);
+        }
+
         // ---- akcje
         bool MoonAction(string key, string val)
         {
