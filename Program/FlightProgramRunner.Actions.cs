@@ -192,7 +192,7 @@ namespace RSSBalancer
                             aoaByMach = w.Length > 1 && w[1] == "mach";
                             float pit = aoaByMach ? AoAForMach(vessel.mach) : w.Length > 1 ? (float)Num(w[1], 0) : 0f, yaw = w.Length > 2 ? (float)Num(w[2], 0) : 0f, rol = w.Length > 3 ? (float)Num(w[3], 0) : 0f;
                             bool wasGuide = entryGuide;
-                            entryGuide = w.Length > 3 && w[3] == "guide";
+                            entryGuide = w.Length > 3 && w[3] == "guide"; if (entryGuide && vessel.dynamicPressurekPa < 0.3) { ldSeen = false; ldF = 0.8; betaMeas = double.NaN; trajCache = double.NaN; }
                             gAoa = pit; gYaw = yaw;
                             if (entryGuide && !wasGuide) { bankCmd = 0; calStart = -1; nextGLog = 0; gAoaCmd = pit; }
                             if (entryGuide) { rol = (float)bankCmd; pit = gAoaCmd; }

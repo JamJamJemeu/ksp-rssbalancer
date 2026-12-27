@@ -50,6 +50,39 @@ namespace RSSBalancer
             return s;
         }
 
+        private double betaMeas = double.NaN, trajCache = double.NaN, trajNextUT;
+
+        /// <summary>1.71.3: zasięg [m] do prędkości TAEM bez przechylenia – całkowanie toru w płaszczyźnie lotu (krok 1 s), układ
+        /// bezwładnościowy z poprawką na obrót planety (różnica prędkości orbitalnej i względem powierzchni z chwili obecnej).
+        /// Gęstość z atmosfery KSP, L/D i współczynnik balistyczny z profilu statku (× kalibracja z pomiaru).</summary>
+        private double TrajRange(Vessel v, double ldK, double betaK)
+        {
+            CelestialBody b = v.mainBody; VehicleProfile vp = VehicleProfile.Current;
+            Vector3d up = (v.CoMD - b.position).normalized;
+            double vr = Vector3d.Dot(v.srf_velocity, up);
+            double vth = Vector3d.Exclude(up, v.srf_velocity).magnitude, vto = Vector3d.Exclude(up, v.obt_velocity).magnitude;
+            double R = b.Radius, r = (v.CoMD - b.position).magnitude, w = vto - vth, vt = vto, x = 0, gm = b.gravParameter, dt = 1.0;
+            double vEnd = TaemV;
+            for (double t = 0; t < 4000; t += dt)
+            {
+                double vrel = vt - w * (r / R), Vr = Math.Sqrt(vr * vr + vrel * vrel), h = r - R;
+                if (Vr < vEnd || h < 15000) break;
+                double rho = 0;
+                if (b.atmosphere && h < b.atmosphereDepth)
+                {
+                    double pr = FlightGlobals.getStaticPressure(h, b), tk = FlightGlobals.getExternalTemperature(h, b);
+                    rho = FlightGlobals.getAtmDensity(pr, tk, b);
+                }
+                double q = 0.5 * rho * Vr * Vr, beta = Math.Max(5, vp.EntryBeta(Vr) * betaK);
+                double aD = q / beta, aL = aD * LdTable(Vr) * ldK;
+                double sg = vr / Vr, cg = vrel / Vr;
+                double ar = -aD * sg + aL * cg - gm / (r * r) + vt * vt / r;
+                double at = -aD * cg - aL * sg - vr * vt / r;
+                vr += ar * dt; vt += at * dt; r += vr * dt; x += vrel * dt * R / r;
+            }
+            return x;
+        }
+
         private double bankCmd, rollSign = 1, ldF = 0.8, gEas = -1, gVst = 1, calStart = -1, calHdg0, calBank, nextGLog;
         private bool calDone;
         public string EntryInfo = "";
@@ -180,6 +213,7 @@ namespace RSSBalancer
                 double drag = -Vector3d.Dot(aAero, vn);
                 double lift = (aAero + vn * drag).magnitude;
                 if (drag > 0.5) { ldF += (Math.Max(0.2, Math.Min(6, lift / drag)) - ldF) * 0.02; ldSeen = true; }
+                if (drag > 0.5) { double bm = v.dynamicPressurekPa * 1000 / drag; betaMeas = double.IsNaN(betaMeas) ? bm : betaMeas + (bm - betaMeas) * 0.02; }
             }
             double r = pos.magnitude, g = b.gravParameter / (r * r);
             double e = Math.Min(0.999, V * V / (g * r));
@@ -188,7 +222,25 @@ namespace RSSBalancer
             // (pomiar z lotu 2026-11-19 20:05). Zamiast stałej L/D całkujemy zasięg po prędkości z tablicą,
             // przeskalowaną bieżącym pomiarem (ldF / tablica przy obecnej prędkości).
             double calib = ldSeen ? Math.Max(0.3, Math.Min(2.5, ldF / LdTable(V))) : 1.0;
-            double rMax = RangeIntegral(V, r, g) * calib;
+            VehicleProfile vpE = VehicleProfile.Current;
+            // 1.71.3: tabela doskonałości z profilu (zmierzona dla tego statku) – pomiar bieżący tylko lekko ją poprawia
+            if (vpE.entLdOwn) calib = Math.Max(0.85, Math.Min(1.2, calib));
+            double rMax;
+            if (vpE.entBetaX != null)
+            {
+                // 1.71.3: zasięg całkowaniem toru (L/D i współczynnik balistyczny z profilu, grawitacja, prędkość orbitalna, gęstość
+                // atmosfery). Wzór równowagowy zaniżał zasięg na dużej wysokości: MiG-105 27.12 15:10 – od 96 km wzór ~3300 km,
+                // przeleciał ~3830 km. Model tools/entry_model/traj.py odtwarza ten lot w 1–2 % (od 120 / 96 / 74 km).
+                if (Planetarium.GetUniversalTime() > trajNextUT || double.IsNaN(trajCache))
+                {
+                    trajNextUT = Planetarium.GetUniversalTime() + 1.0;
+                    double bk = 1.0, bt = vpE.EntryBeta(V);
+                    if (!double.IsNaN(betaMeas) && v.dynamicPressurekPa > 0.3 && bt > 0) bk = Math.Max(0.7, Math.Min(1.4, betaMeas / bt));
+                    trajCache = TrajRange(v, calib, bk);
+                }
+                rMax = trajCache;
+            }
+            else rMax = RangeIntegral(V, r, g) * calib;
             double rgoEff = Math.Max(0, rgo - taemDist);
             double cosS = rMax > 1 ? rgoEff / rMax : (rgoEff > 0 ? 2 : 0);
 

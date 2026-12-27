@@ -20,6 +20,8 @@ namespace RSSBalancer
         public double[] aoaX = { 2, 5, 12 }, aoaY = { 10, 22, 39 };  // kąt natarcia przy wejściu od Macha [°]
         public double[] entLdX = { 0, 320, 580, 900, 1240, 1650, 2600, 3000, 3400, 3900, 4900, 5700, 6500, 7600 };   // prędkość [m/s]
         public double[] entLdY = { 1.4, 1.42, 1.73, 1.67, 1.54, 1.52, 1.55, 1.45, 1.15, 1.0, 1.0, 0.9, 0.82, 0.78 }; // doskonałość przy wejściu
+        public double[] entBetaX = null, entBetaY = null;   // 1.71.3: współczynnik balistyczny m/(Cd·S) [kg/m²] od prędkości – jest: zasięg całkowaniem toru
+        public bool entLdOwn;                                // tabela entryLD z profilu (nie Burana)
         public double[] glideX = { 70, 90, 130, 170, 220 }, glideY = { 4.6, 5.2, 3.8, 3.0, 2.3 };                    // EAS → doskonałość (poddźwiękowo)
         public double[] machX = { 0.5, 0.55, 0.6, 0.9, 0.95, 1.05, 1.3 }, machY = { 1.0, 0.97, 0.75, 0.7, 0.5, 0.4, 0.4 }; // mnożnik od Macha
         public double steepDeg = 19, steepAim = 2500;               // stroma ścieżka [°], punkt celowania przed progiem [m]
@@ -132,7 +134,8 @@ namespace RSSBalancer
             v.stallEas = Num(n.GetValue("stallSpeed"), v.stallEas);
             v.stallMass = Num(n.GetValue("stallMass"), v.stallMass);
             Table(n, "entryAoA", ref v.aoaX, ref v.aoaY);
-            Table(n, "entryLD", ref v.entLdX, ref v.entLdY);
+            if (n.GetValue("entryLD") != null) { Table(n, "entryLD", ref v.entLdX, ref v.entLdY); v.entLdOwn = true; }
+            if (n.GetValue("entryBeta") != null) { double[] bx = new double[0], by = new double[0]; Table(n, "entryBeta", ref bx, ref by); if (bx.Length > 1 && bx.Length == by.Length) { v.entBetaX = bx; v.entBetaY = by; } }
             Table(n, "glideLD", ref v.glideX, ref v.glideY);
             Table(n, "glideMach", ref v.machX, ref v.machY);
             v.steepDeg = Num(n.GetValue("steepPath"), v.steepDeg);
@@ -581,6 +584,7 @@ namespace RSSBalancer
         public double StallEas(double massT) { return stallEas * Math.Sqrt(Math.Max(0.3, massT) / stallMass); }
         public float AoA(double mach) { return (float)Interp(mach, aoaX, aoaY); }
         public double EntryLD(double v) { return Interp(v, entLdX, entLdY); }
+        public double EntryBeta(double v) { return entBetaX != null ? Interp(v, entBetaX, entBetaY) : double.NaN; }
         public double GlideLD(double eas, double mach) { return Interp(eas, glideX, glideY) * Interp(mach, machX, machY); }
     }
 }
