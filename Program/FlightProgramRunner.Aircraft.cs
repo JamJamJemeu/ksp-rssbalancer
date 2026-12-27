@@ -107,6 +107,9 @@ namespace RSSBalancer
                     FlightLogger.Event("Podejście (HAC): pas kurs " + rwyHeading.ToString("F0", Inv) + "°, okrąg " + (hacSide > 0 ? "w prawo" : "w lewo") + ", wyjście " + (hacXa / 1000).ToString("F0", Inv) + " km przed progiem, tor " + (o.L / 1000).ToString("F0", Inv) + " km, zapas energii " + o.exc.ToString("F0", Inv) + " m");
                 }
             }
+            // 1.71.3: podejście z silnikiem (poweredApproach = true) – silniki odrzutowe włączane jak w StartPattern (MiG-105 po powrocie
+            // z orbity: RD-36-35K wyłączony, a JetsOn działa tylko dla profili bez silnika)
+            if (VehicleProfile.Current.powered) JetsActivate("podejście z silnikiem");
             jetsAvail = HasJets(); jetAssist = false; vsCmdPrev = double.NaN;
             hasAirbrakes = false;
             foreach (Part p in vessel.parts) if (p.FindModuleImplementing<ModuleAeroSurface>() != null) { hasAirbrakes = true; break; }
