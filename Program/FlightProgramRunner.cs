@@ -267,6 +267,8 @@ namespace RSSBalancer
                 AskRendezvousWindow(p.node.GetValue("rendezvousTarget"));
         }
 
+        private bool AscentEnabledSafe() { try { return vessel != null && AscentEnabled(); } catch { return false; } }
+
         private static string StopCaller()
         {
             try
@@ -281,6 +283,13 @@ namespace RSSBalancer
         public void Stop()
         {
             if (Running != null) FlightLogger.Event("Program lotu: zatrzymany („" + Running.name + "”) – wywołał: " + StopCaller());
+            // 1.71.3: autopilot startu MechJeba też wyłączony (lot 27.12 04:24: po „Zatrzymaj” PVG dalej sterował i trzymał gaz 0,
+            // a MechJeb przy włączonym autopilocie wyłącza SAS – nie dało się włączyć SAS)
+            if (aoPhase == AO.Ascent || aoPhase == AO.Finish)
+            {
+                if (AscentEnabledSafe()) try { MechJebAscent(false); FlightLogger.Event("Program lotu: autopilot startu MechJeba wyłączony"); } catch { }
+                aoPhase = AO.None;
+            }
             RestoreAscentTarget("program zatrzymany");
             ReleaseAttitude();
             StopPattern();
