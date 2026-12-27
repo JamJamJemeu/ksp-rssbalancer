@@ -98,7 +98,18 @@ namespace RSSBalancer
                 Vector3d vel0 = vessel.srf_velocity; double psi0 = Mod(Math.Atan2(Vector3d.Dot(vel0, hacE), Vector3d.Dot(vel0, hacN)) * 180 / Math.PI, 360);
                 hacFinal = d0 > 0 && d0 < 25000 && Math.Abs(y0) < 1500 && Math.Abs(W180(psi0 - rwyHeading)) < 30;
                 if (s1k1 && Math.Abs(W180(rwyHeading - s1k1Course)) > 90) hacFinal = false;   // 1K1: kurs lądowania z programu
-                if (VehicleProfile.Current.powered) hacFinal = true;   // samolot z silnikiem: bez HAC (to zarządzanie energią szybowca)
+                if (VehicleProfile.Current.powered)
+                {
+                    // 1.71.3: samolot z silnikiem poza prostą – krąg z dołączeniem w locie (prowadzi na lotnisko). Było: zawsze „na
+                    // prostej” – MiG-105 27.12 15:10 po wejściu 120 km od pasa leciał stałym kursem 341° obok lotniska.
+                    if (!hacFinal)
+                    {
+                        FlightLogger.Event("Podejście: samolot z silnikiem poza prostą (wzdłuż osi " + (d0 / 1000).ToString("F0", Inv) + " km, w bok " + (y0 / 1000).ToString("F0", Inv) + " km) – dołączam do kręgu");
+                        StartPattern("join");
+                        return;
+                    }
+                    hacFinal = true;   // bez HAC (to zarządzanie energią szybowca)
+                }
                 if (!hacFinal)
                 {
                     double h0 = vessel.altitude - rwyAlt;

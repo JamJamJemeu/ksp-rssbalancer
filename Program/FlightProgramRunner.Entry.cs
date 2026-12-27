@@ -232,6 +232,11 @@ namespace RSSBalancer
             // mimo przechylenia 70°): większy kąt natarcia = większy opór, do +8° (maks. 45°).
             else if (cosS < 0.6 && V > 1500 && v.dynamicPressurekPa >= 0.05)
                 aoaBias = -(float)Math.Min(8, (0.6 - cosS) * 25);
+            // 1.71.3: bez zmierzonej doskonałości (q < 0,3 kPa) nie wytracam energii – ani przechyleniem, ani większym kątem natarcia.
+            // MiG-105 27.12 15:10: zasięg z tablicy Burana (L/D 0,8, prawdziwa 0,35) – 150 s przechylenia 60–70° i α +3° na
+            // „nadmiar”, którego nie było; po pomiarze zabrakło ~120 km, a lądowanie wypadło ~100 km od lotniska.
+            if (!ldSeen && mag > 0 && note.Length == 0) { mag = 0; note = "czekam na pomiar L/D – bez przechylenia"; }
+            if (!ldSeen && aoaBias < 0) aoaBias = 0;
             // Mała prędkość równoważna nisko: przechylenie zabiera nośność – ograniczamy je, żeby nie przeciągnąć
             double easG = Math.Sqrt(2 * v.dynamicPressurekPa * 1000 / 1.225);
             double vStG = VehicleProfile.Current.StallEas(v.totalMass);
