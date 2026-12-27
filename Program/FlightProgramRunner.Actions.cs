@@ -28,6 +28,7 @@ namespace RSSBalancer
                 try
                 {
                     if (ExecuteBlock(key, val, n)) continue;      // klocki (FlightProgramRunner.Blocks.cs)
+                    if (MoonAction(key, val)) continue;           // 1.72: switchTo, rename, undock (FlightProgramRunner.Moon.cs)
                     if (key == "throttle")
                     {
                         float t = (float)Num(val, -1);

@@ -185,6 +185,7 @@ namespace RSSBalancer
                     return true;
                 }
             }
+            if (MoonBlock(k, val, n)) return true;    // 1.72: Księżyc (FlightProgramRunner.Moon.cs)
             return false;
         }
 
@@ -326,6 +327,8 @@ namespace RSSBalancer
             if (blk.st == 0 && !double.IsNaN(blk.ut)) RendezvousInfo = blk.name + " za " + KSPUtil.PrintTimeCompact(Math.Max(0, blk.ut - now), false) + (to != null ? "; do celu " + ((rdvTarget.CoMD - vessel.CoMD).magnitude / 1000).ToString("F0", Inv) + " km" : "") + "; orbita " + (me.PeA / 1000).ToString("F0", Inv) + "×" + (me.ApA / 1000).ToString("F0", Inv) + " km";
             switch (blk.kind)
             {
+                case "mjnode": MjNodeTick(now); return;
+                case "mjland": MjLandTick(now); return;
                 case "apsis":
                 {
                     if (blk.st == 0)

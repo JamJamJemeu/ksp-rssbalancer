@@ -379,6 +379,50 @@ namespace RSSBalancer
             return list;
         }
 
+        /// <summary>
+        /// 1.72: zostawia w grupie tylko zbiorniki z częściami pasującymi do <paramref name="rx"/> (wzorzec rakiety: „tanks = …”).
+        /// Potrzebne, gdy korzeń statku nie jest na górze stosu: N1-L3 ma korzeń w LOK, więc Separator LOK↔LK (stage 8) odcina od
+        /// korzenia także Blok D (odrzut 7) i nogi LK – bez tego Blok D „miałby” zbiorniki LK, a LK zbiornik nóg (bez przepływu paliwa).
+        /// Odjęte części przestają się liczyć do paliwa i masy grupy. Wielokrotne wywołanie nic nie zmienia.
+        /// </summary>
+        public static void RestrictTanks(EngineGroup g, System.Text.RegularExpressions.Regex rx)
+        {
+            if (g == null || rx == null) return;
+            g.tanks.RemoveAll(t => t == null || t.part == null || !rx.IsMatch((t.part.partInfo != null ? t.part.partInfo.name : t.part.name) ?? ""));
+            // masa i paliwo grupy od nowa: tylko jej silniki i zostawione zbiorniki (bez kabin, adapterów itp. z tej samej gałęzi)
+            HashSet<Part> own = new HashSet<Part>(g.parts);
+            foreach (ModuleTankBalancer t in g.tanks) own.Add(t.part);
+            HashSet<string> names = PropellantNames(g.parts);
+            g.propCapacity = 0; g.propMass = 0; g.dryMass = 0; g.tankDryBase = 0; g.ownModMass = 0;
+            foreach (Part p in own)
+            {
+                if (p == null) continue;
+                foreach (PartResource r in p.Resources)
+                    if (r != null && r.info != null && names.Contains(r.resourceName))
+                    {
+                        g.propCapacity += r.maxAmount * r.info.density;
+                        g.propMass += r.amount * r.info.density;
+                    }
+                if (IsClampRelated(p)) continue;
+                g.dryMass += p.mass;
+                ModuleTankBalancer t = p.FindModuleImplementing<ModuleTankBalancer>();
+                if (t != null)
+                {
+                    g.tankDryBase += ModuleTankBalancer.WholeBase(p);
+                    g.ownModMass += t.GetModuleMass(p.prefabMass, ModifierStagingSituation.CURRENT);
+                }
+                if (g.parts.Contains(p))
+                    foreach (ModuleEngineBalancer eb in p.FindModulesImplementing<ModuleEngineBalancer>())
+                        g.ownModMass += eb.GetModuleMass(p.prefabMass, ModifierStagingSituation.CURRENT);
+            }
+            if (g.tanks.Count > 0)
+            {
+                g.appliedDry = g.tanks[0].dryMassMultiplier;
+                g.appliedFuel = g.tanks[0].fuelMultiplier;
+                if (!g.TanksChanged) { g.dry = g.appliedDry; g.fuel = g.appliedFuel; }
+            }
+        }
+
         /// <summary>Tankuje zbiorniki grupy do pełna (paliwo silników grupy).</summary>
         public static void FillTanks(EngineGroup g)
         {

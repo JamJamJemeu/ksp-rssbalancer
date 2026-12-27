@@ -12,7 +12,7 @@ namespace RSSBalancer
     public class ModuleTankBalancer : PartModule, IPartMassModifier
     {
         public const float MinDry = 0.1f, MaxDry = 2f;
-        public const float MinFuel = 0.25f, MaxFuel = 5f;
+        public const float MinFuel = 0.25f, MaxFuel = 12f;   // 1.72: 5 → 12 – wzorzec N1: Blok B ×11,5, Blok V ×8 (prawdziwe masy paliwa)
 
         private static readonly HashSet<string> NotScaled = new HashSet<string>
         {

@@ -332,6 +332,7 @@ namespace RSSBalancer
             StopRendezvous();
             RcsCoastGuard(false);    // 1.60.1: RCS wyłączony na czas czekania wraca po zatrzymaniu programu
             StopBlocks();
+            StopMoon();
             EndSeparation();
             ReleaseBlock(false, null);
             Running = null;

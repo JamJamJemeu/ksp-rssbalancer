@@ -36,6 +36,7 @@ namespace RSSBalancer
     ///         isp = 304              // s w próżni
     ///         thrust = 38850         // kN w próżni (cały stopień / jeden blok)
     ///         time = 168             // s pracy w oryginale (raport; dla prop = 0 – czas pracy z cudzych zbiorników)
+    ///         tanks = ^rn\.lk\.lander$  // opcjonalnie: tylko te zbiorniki (regex części) – gdy korzeń statku nie jest na górze (N1-L3)
     ///         optional = false       // brak stopnia w rakiecie nie jest błędem (np. CZ-5B bez II stopnia)
     ///     }
     /// }
@@ -51,6 +52,7 @@ namespace RSSBalancer
         {
             public string name = "", role = "serial", engine = "";
             public Regex rx;
+            public string tanks = ""; public Regex tankRx;   // 1.72: zbiorniki stopnia (regex części), gdy odłączacze nie wyznaczają ich jednoznacznie
             public int count = 1, engines = 1, parts = 1;
             public double prop, dry, isp, thrust, time;
             public bool optional;
@@ -206,6 +208,9 @@ namespace RSSBalancer
                 };
                 if (st.role != "booster" && st.role != "core") st.role = "serial";
                 if (d.builtin < 0 && (st.isp <= 0 || st.thrust <= 0)) { err = d.name + " / " + st.name + ": brak isp albo thrust"; return null; }
+                st.tanks = S(s, "tanks");
+                try { st.tankRx = st.tanks.Length > 0 ? new Regex(st.tanks, RegexOptions.IgnoreCase) : null; }
+                catch (Exception ex) { err = d.name + " / " + st.name + ": zły regex tanks (" + ex.Message + ")"; return null; }
                 try { st.rx = st.engine.Length > 0 ? new Regex(st.engine, RegexOptions.IgnoreCase) : null; }
                 catch (Exception ex) { err = d.name + " / " + st.name + ": zły regex silnika (" + ex.Message + ")"; return null; }
                 d.stages.Add(st);
@@ -282,6 +287,7 @@ namespace RSSBalancer
                         if (st[k] != null && d.stages[k].IsBooster && JetKey(best.jettison) >= JetKey(st[k].g.jettison))
                             return "Rdzeń („" + s.name + "”) i bloki boczne odpadają w tym samym stage'u – sprawdź staging (bloki boczne muszą być odrzucane pierwsze).";
                 st[i] = new Found { g = best, n = s.IsBooster ? Math.Max(1, (int)Math.Round(bestN / (double)s.parts)) : 1 };
+                if (s.tankRx != null) EngineGroups.RestrictTanks(best, s.tankRx);
                 used.Add(best);
                 prevIgn = best.ignition;
             }

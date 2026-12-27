@@ -80,6 +80,7 @@ namespace RSSBalancer
             switch (name)
             {
                 case "always": return 1;
+                case "agl": case "athome": case "atmoon": return MoonVar(name);   // 1.72
                 case "met": return v.missionTime;
                 case "alt": return v.altitude / 1000.0;
                 case "speed": return v.srfSpeed;
