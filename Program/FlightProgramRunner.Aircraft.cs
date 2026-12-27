@@ -336,6 +336,7 @@ namespace RSSBalancer
                 FlightLogger.Event("Rozpędzanie: koniec (Mach " + M.ToString("F2", Inv) + ", " + (hAsl / 1000).ToString("F1", Inv) + " km) – podciąganie do " + Tun.D("rel.endGamma").ToString("0", Inv) + "° toru, " + Tun.D("rel.pullRate").ToString("0.##", Inv) + "°/s");
             }
             double gamNow = Math.Asin(Math.Max(-1, Math.Min(1, vessel.verticalSpeed / V))) * 180 / Math.PI;
+            ConsumeResume(nowUT, gamNow);
             if (relEnd) relGamMax = Math.Max(relGamMax, gamNow);
             if (double.IsNaN(relSepUT) && Time.realtimeSinceStartup > relChkT) { relChkT = Time.realtimeSinceStartup + 1f; CheckReleaseControllable(); }
             // 1.71.1: „gotowy” przy rel.endGamma − 1°, albo gdy tor przestał rosnąć (lot 26.12 20:02: GSR doszedł do 8,5° na 31 km
@@ -349,7 +350,7 @@ namespace RSSBalancer
                 ScreenMessages.PostScreenMessage(msg + (relNext.Length > 0 ? "\nSPACJA = zwolnienie (dalej samo)" : ""), 15f, ScreenMessageStyle.UPPER_CENTER);
                 if (TimeWarp.CurrentRateIndex > 0) TimeWarp.SetRate(0, true);
                 if (Tun.D("rel.save") > 0.5)
-                    try { GamePersistence.SaveGame(HighLogic.CurrentGame.Updated(GameScenes.FLIGHT), "przed_zwolnieniem", HighLogic.SaveFolder, SaveMode.OVERWRITE); FlightLogger.Event("Zapis gry: przed_zwolnieniem (wczytanie: Alt+F9)"); }
+                    try { GamePersistence.SaveGame(HighLogic.CurrentGame.Updated(GameScenes.FLIGHT), "przed_zwolnieniem", HighLogic.SaveFolder, SaveMode.OVERWRITE); WriteResume(); FlightLogger.Event("Zapis gry: przed_zwolnieniem (wczytanie: Alt+F9)"); }
                     catch (Exception e) { FlightLogger.Event("Zapis gry nie wyszedł: " + e.Message); }
             }
             // 1.71.1: zwolnienie wykrywane w każdej chwili rozpędzania (lot 26.12 20:18: spacja przy Mach 6,00 o 0,2 s przed końcem
