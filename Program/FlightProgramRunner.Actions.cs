@@ -91,6 +91,16 @@ namespace RSSBalancer
                             }
                         FlightLogger.Event("Program lotu: tryb zniżania kapsuły " + (want ? "włączony" : "wyłączony") + (cnt == 0 ? " (bez zmiany)" : ""));
                     }
+                    else if (key == "stage" && val.Trim().ToLowerInvariant().StartsWith("skipped"))
+                    {
+                        // 1.71.3: rozdzielacze „przeskoczone” – statek po odłączeniu dostaje od KSP bieżący stage niżej, niż wynika
+                        // z części (rakieta Spirali po zwolnieniu: stage 4, a osłona silników GSRoslona to właśnie stage 4 – nie odpaliła
+                        // się nigdy, ani spacją, ani programem). Odpala nieodpalone rozdzielacze z inverseStage ≥ bieżący stage.
+                        int k = FireSkippedDecouplers(vessel);
+                        // gdy KSP numeruje poprawnie, osłona to po prostu następny stage – odpal go, jeśli są w nim same rozdzielacze
+                        if (k == 0 && NextStageOnlyDecouplers(vessel)) { StageManager.ActivateNextStage(); k++; FlightLogger.Event("Program lotu: następny stage (same rozdzielacze) odpalony"); }
+                        FlightLogger.Event("Program lotu: przeskoczone rozdzielacze – odpalone " + k + " (stage " + vessel.currentStage + ")");
+                    }
                     else if (key == "stage" && val.Trim().ToLowerInvariant().StartsWith("engines"))
                     {
                         // 1.71: „stage = engines [najniższy stage]” – kolejne stage'e, aż zapali się jakiś silnik (osłona → RD-I);
@@ -314,5 +324,39 @@ namespace RSSBalancer
             if (which == "upper" && id.upper != null) l.Add(id.upper);
             return l;
         }
-    }
+            private static bool NextStageOnlyDecouplers(Vessel v)
+        {
+            int next = v.currentStage - 1; bool dec = false;
+            if (next < 0) return false;
+            foreach (Part p in v.parts)
+            {
+                if (p.inverseStage != next) continue;
+                foreach (PartModule m in p.Modules)
+                {
+                    if (m is ModuleEngines || m is ModuleParachute || m is ModuleCommand) return false;
+                    if (m is ModuleDecouple || m is ModuleAnchoredDecoupler) dec = true;
+                }
+            }
+            return dec;
+        }
+
+        internal static int FireSkippedDecouplers(Vessel v)
+        {
+            int k = 0;
+            if (v == null) return 0;
+            foreach (Part p in new List<Part>(v.parts))
+            {
+                if (p.inverseStage < 0 || p.inverseStage < v.currentStage) continue;
+                foreach (PartModule m in p.Modules)
+                {
+                    ModuleDecouple d = m as ModuleDecouple;
+                    if (d != null && !d.isDecoupled) { FlightLogger.Event("Rozdzielacz przeskoczony przez KSP: " + p.partInfo.title + " (stage " + p.inverseStage + ") – odpalam"); d.Decouple(); k++; break; }
+                    ModuleAnchoredDecoupler a = m as ModuleAnchoredDecoupler;
+                    if (a != null && !a.isDecoupled) { FlightLogger.Event("Rozdzielacz przeskoczony przez KSP: " + p.partInfo.title + " (stage " + p.inverseStage + ") – odpalam"); a.Decouple(); k++; break; }
+                }
+            }
+            return k;
+        }
+
+}
 }
