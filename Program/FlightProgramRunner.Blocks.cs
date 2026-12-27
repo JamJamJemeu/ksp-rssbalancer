@@ -329,6 +329,7 @@ namespace RSSBalancer
             {
                 case "mjnode": MjNodeTick(now); return;
                 case "mjland": MjLandTick(now); return;
+                case "lwait": MjLaunchWaitTick(now); return;
                 case "apsis":
                 {
                     if (blk.st == 0)

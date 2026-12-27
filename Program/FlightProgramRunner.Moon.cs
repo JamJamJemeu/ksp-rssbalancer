@@ -31,10 +31,12 @@ namespace RSSBalancer
         int mjStageLimit = -1;
         string mjDropPart = "", mjDropIgnite = "";
         double mjDropSpeed = 80, mjDropMinAgl = 1000;
+        double mjLwAscent, mjLwDownrange, mjLwPark, mjLwUT1; Vector3d mjLwR1;
         double mjExecSince = double.NaN, mjStageNextUT = double.NaN, mjDropAgl = double.NaN, mjDropUT = double.NaN, mjTouch = 1.5;
         bool mjLandAny; double mjLandLat, mjLandLon;
         CelestialBody mjBody;
         string[] mjArgs = new string[0];
+        ConfigNode blkNode;
 
         static CelestialBody FindBody(string n)
         {
@@ -105,7 +107,7 @@ namespace RSSBalancer
                 mjArgs = val.Trim().Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
                 string kind = mjArgs.Length > 0 ? mjArgs[0].ToLowerInvariant() : "";
                 BlkStart("mjnode", "MechJeb: " + val.Trim());
-                mjStageLimit = (int)StepNum(n, "stageLimit", -1); mjStageNextUT = double.NaN;
+                mjStageLimit = (int)StepNum(n, "stageLimit", -1); mjStageNextUT = double.NaN; blkNode = n;
                 mjBody = null;
                 if (kind == "transfer" || kind == "correction" || kind == "circularize")
                 {
@@ -113,9 +115,19 @@ namespace RSSBalancer
                     if (mjBody == null) { BlkFail("mjNode: nie ma ciała „" + (mjArgs.Length > 1 ? mjArgs[1] : "") + "”"); return true; }
                     if (kind != "circularize") FlightGlobals.fetch.SetVesselTarget(mjBody, true);
                 }
+                else if (kind == "periapsis") { }
                 else if (kind == "moonreturn") { if (vessel.mainBody.referenceBody == null || vessel.mainBody == Planetarium.fetch.Sun) { BlkFail("mjNode = moonreturn: statek nie jest przy księżycu"); return true; } }
-                else { BlkFail("mjNode: nieznany manewr „" + kind + "” (transfer, correction, circularize, moonreturn)"); return true; }
+                else { BlkFail("mjNode: nieznany manewr „" + kind + "” (transfer, correction, circularize, periapsis, moonreturn)"); return true; }
                 RdvLog(blk.name + ": przygotowanie");
+                return true;
+            }
+            if (k == "mjlaunchwait")
+            {
+                if (!BlkNeedTarget()) return true;
+                string[] w = val.Trim().Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
+                BlkStart("lwait", "okno startu pod spotkanie z „" + rdvTarget.vesselName + "”");
+                mjLwAscent = w.Length > 0 ? Num(w[0], 240) : 240; mjLwDownrange = w.Length > 1 ? Num(w[1], 6) : 6; mjLwPark = w.Length > 2 ? Num(w[2], 60) : 60;
+                mjLwR1 = rdvTarget.CoMD - vessel.mainBody.position; mjLwUT1 = Planetarium.GetUniversalTime();
                 return true;
             }
             if (k == "mjland")
@@ -152,7 +164,18 @@ namespace RSSBalancer
                 string err;
                 try
                 {
-                    if (kind == "circularize")
+                    if (kind == "periapsis")
+                    {
+                        // 1.72.2: zmiana perycentrum przy ciele, przy którym statek JEST (korekta przed wejściem w atmosferę Ziemi)
+                        double km = mjArgs.Length > 1 ? Num(mjArgs[1], 50) : 50, ut = now + 60;
+                        Type omc = asm.GetType("MuMech.OrbitalManeuverCalculator");
+                        Vector3d dv = (Vector3d)omc.GetMethod("DeltaVToChangePeriapsis", new[] { typeof(Orbit), typeof(double), typeof(double) }).Invoke(null, new object[] { vessel.orbit, ut, vessel.mainBody.Radius + km * 1000 });
+                        double tol = StepNum(blkNode, "tolKm", 5);
+                        if (Math.Abs(vessel.orbit.PeA / 1000 - km) <= tol) { BlkDone(blk.name + ": perycentrum " + (vessel.orbit.PeA / 1000).ToString("F0", Inv) + " km – w tolerancji, bez korekty"); return; }
+                        nodes.Add(new KeyValuePair<Vector3d, double>(dv, ut));
+                        RdvLog(blk.name + ": perycentrum " + (vessel.orbit.PeA / 1000).ToString("F0", Inv) + " → " + km.ToString("F0", Inv) + " km, Δv " + dv.magnitude.ToString("F1", Inv) + " m/s");
+                    }
+                    else if (kind == "circularize")
                     {
                         Orbit p = vessel.orbit;
                         while (p != null && p.referenceBody != mjBody) p = p.nextPatch;
@@ -173,7 +196,10 @@ namespace RSSBalancer
                         if (kind == "transfer")
                         {
                             MechJebPresets.SetMember(op, "Capture", "False", out err); MechJebPresets.SetMember(op, "PlanCapture", "False", out err);
-                            MechJebPresets.SetMember(op, "Rendezvous", "False", out err); MechJebPresets.SetMember(op, "Coplanar", "False", out err);
+                            // 1.72.2: Rendezvous = True – przechwycenie Księżyca (False = „Transfer”: tylko apogeum na wysokości jego orbity,
+                            // bez fazy – statek minąłby Księżyc). LagTime 0 = przylot w środek, perycentrum ustawia potem „correction”.
+                            MechJebPresets.SetMember(op, "Rendezvous", "True", out err); MechJebPresets.SetMember(op, "Coplanar", "False", out err);
+                            MechJebPresets.SetMember(op, "LagTime", "0", out err);
                         }
                         else if (kind == "correction")
                         {
@@ -232,6 +258,43 @@ namespace RSSBalancer
                 break;
             }
             BlkDone(blk.name + " – gotowe: " + info);
+        }
+
+
+        /// <summary>
+        /// 1.72.2: start z powierzchni pod spotkanie (LK → LOK): czeka (z przyspieszeniem czasu), aż cel będzie w kącie fazowym, przy którym
+        /// po wznoszeniu (ascentS s, downrangeDeg ° łuku) na orbitę parkKm Hohmann na orbitę celu trafia prosto w cel – bez godzin
+        /// czekania na fazę na orbicie (LK ma baterie na kilka godzin). Kąt liczony z dwóch położeń celu (układ świata „teraz”).
+        /// </summary>
+        void MjLaunchWaitTick(double now)
+        {
+            CelestialBody b = vessel.mainBody;
+            if (blk.st == 0)
+            {
+                if (now < mjLwUT1 + 2) return;
+                Vector3d r1 = mjLwR1, r2 = rdvTarget.CoMD - b.position;
+                double dt = now - mjLwUT1;
+                Vector3d h = Vector3d.Cross(r1, r2).normalized;
+                Vector3d sp = Vector3d.Exclude(h, (vessel.CoMD - b.position)).normalized;
+                Vector3d rt = r2.normalized;
+                double phi = Vector3d.Angle(sp, rt) * Math.Sign(Vector3d.Dot(Vector3d.Cross(sp, rt), h));   // >0 – cel przed miejscem startu
+                double rate = Vector3d.Angle(r1, r2) / dt;                                                    // °/s (względem powierzchni, gdy układ się obraca)
+                double plane = 90 - Vector3d.Angle(h, (vessel.CoMD - b.position).normalized);
+                double rT = r2.magnitude, rP = b.Radius + mjLwPark * 1000, a = (rT + rP) / 2;
+                double th = Math.PI * Math.Sqrt(a * a * a / b.gravParameter);
+                double nT = Math.Sqrt(b.gravParameter / (rT * rT * rT)) * 180 / Math.PI;
+                double phi0 = 180 - nT * th - nT * mjLwAscent + mjLwDownrange;
+                double wait = ((phi0 - phi) % 360 + 360) % 360 / rate;
+                if (wait < 30) wait += 360 / rate;
+                blk.ut = now + wait; blk.st = 1;
+                RdvLog(blk.name + ": cel " + phi.ToString("F1", Inv) + "° od miejsca startu (płaszczyzna celu " + Math.Abs(plane).ToString("F1", Inv) + "° od nas), potrzeba " + phi0.ToString("F1", Inv) +
+                       "° – start za " + KSPUtil.PrintTimeCompact(wait, false) + " (Hohmann " + mjLwPark.ToString("F0", Inv) + " → " + ((rT - b.Radius) / 1000).ToString("F0", Inv) + " km, " + (th / 60).ToString("F0", Inv) + " min)");
+                if (Math.Abs(plane) > 3) RdvLog(blk.name + ": UWAGA – miejsce startu " + Math.Abs(plane).ToString("F1", Inv) + "° od płaszczyzny celu: korekta płaszczyzny ≈" + (2 * 1630 * Math.Sin(Math.Abs(plane) * Math.PI / 360)).ToString("F0", Inv) + " m/s");
+                if (wait > 90) ProgWarpTo(blk.ut - 30);
+                return;
+            }
+            RendezvousInfo = blk.name + ": start za " + KSPUtil.PrintTimeCompact(Math.Max(0, blk.ut - now), false);
+            if (now >= blk.ut) { if (TimeWarp.CurrentRateIndex > 0) TimeWarp.SetRate(0, true); BlkDone(blk.name + ": czas startu"); }
         }
 
         void MjLandTick(double now)
@@ -429,6 +492,32 @@ namespace RSSBalancer
         // ---- akcje
         bool MoonAction(string key, string val)
         {
+            if (key == "hibernate")
+            {
+                // 1.72.2: rdzeń sondy w hibernacji (LK ma tylko baterie, RC-XS1 bierze 0,03 EC/s) – tylko z załogą na pokładzie
+                if (vessel.GetCrewCount() == 0) { FlightLogger.Event("Program lotu: hibernate – brak załogi, rdzeń sondy zostaje włączony (steruje statkiem)"); return true; }
+                System.Text.RegularExpressions.Regex rx = new System.Text.RegularExpressions.Regex(val.Trim(), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                int c = 0;
+                foreach (Part p in vessel.parts)
+                    if (p != null && p.partInfo != null && rx.IsMatch(p.partInfo.name))
+                        foreach (ModuleCommand m in p.FindModulesImplementing<ModuleCommand>()) if (m.minimumCrew == 0 && !m.hibernation) { m.hibernation = true; c++; }
+                FlightLogger.Event("Program lotu: hibernacja rdzeni sondy „" + val + "” – " + c);
+                return true;
+            }
+            if (key == "warpto" && val.Trim().ToLowerInvariant().StartsWith("soi"))
+            {
+                // 1.72.2: warpto = soi <s przed> – do zmiany strefy wpływu (np. z Księżyca do Ziemi)
+                string[] w = val.Trim().Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
+                double lead = w.Length > 1 ? Num(w[1], 60) : 60;
+                Orbit o = vessel.orbit;
+                if (o.patchEndTransition == Orbit.PatchTransitionType.ESCAPE || o.patchEndTransition == Orbit.PatchTransitionType.ENCOUNTER)
+                {
+                    double t = o.EndUT - Planetarium.GetUniversalTime();
+                    if (t > lead + 5) { ProgWarpTo(o.EndUT - lead); FlightLogger.Event("Program lotu: przyspieszam czas do zmiany strefy wpływu (za " + KSPUtil.PrintTimeCompact(t, false) + ")"); }
+                }
+                else FlightLogger.Event("Program lotu: warpto soi – tor nie wychodzi ze strefy " + o.referenceBody.bodyName);
+                return true;
+            }
             if (key == "ignite" || key == "chute")
             {
                 if (key == "ignite") FlightInputHandler.state.mainThrottle = 0f;
