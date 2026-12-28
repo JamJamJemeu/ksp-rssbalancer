@@ -5,7 +5,7 @@ using System.IO;
 namespace RSSBalancer
 {
     /// <summary>
-    /// 1.73: imiona i nazwiska kerbali według pochodzenia. Własna lista: PluginData/Imiona.cfg (Polska, Rosja, Ukraina, Chiny, Korea,
+    /// 1.73: imiona i nazwiska kerbali według pochodzenia. Własna lista: PluginData/Imiona.cfg (Polska, Rosja, Chiny, Korea,
     /// Japonia, Niemcy, USA, Francja, Czechy). Jeśli jest mod KerbalRenamer, jego kultury (z GameDatabase, węzeł KERBALRENAMER)
     /// dochodzą jako dodatkowe – a te same kraje dokładają imion i nazwisk do naszych list. Nazwiska kobiet: wpisane wprost
     /// (FEMALE_SURNAMES / FLASTNAME KerbalRenamera) albo tworzone regułą kraju (pl: -ski → -ska, ru: -ow → -owa, cz: -ý → -á, +ová…).
@@ -23,8 +23,8 @@ namespace RSSBalancer
         public static readonly List<Culture> Cultures = new List<Culture>();
         static bool loaded;
 
-        // kraje KerbalRenamera, które uzupełniają nasze listy; "" = pomijane (Rosja i Ukraina – u nas polska transkrypcja,
-        // tam angielska; Chiny i Korea – imiona tam są pojedynczymi sylabami)
+        // kraje KerbalRenamera, które uzupełniają nasze listy; "" = pomijane (Rosja – u nas polska transkrypcja, tam angielska;
+        // Chiny i Korea – imiona tam są pojedynczymi sylabami; Ukraina – wyłączona na życzenie)
         static readonly Dictionary<string, string> MergeInto = new Dictionary<string, string>
         {
             { "Poland", "pl" }, { "Germany", "de" }, { "USA", "us" }, { "France", "fr" }, { "Czech_Republic", "cz" }, { "Japan", "jp" },
