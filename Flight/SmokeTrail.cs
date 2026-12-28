@@ -48,11 +48,15 @@ namespace RSSBalancer
             foreach (ModuleEngines e in part.FindModulesImplementing<ModuleEngines>())
                 if (string.IsNullOrEmpty(engineID) || e.engineID == engineID) { engine = e; break; }
             part.Effect(effectName, 0f);
+            surf = part.FindModulesImplementing<ModuleSurfaceFX>();
         }
+        System.Collections.Generic.List<ModuleSurfaceFX> surf;
 
         public void FixedUpdate()
         {
             if (!HighLogic.LoadedSceneIsFlight || engine == null || vessel == null) return;
+            // 1.77: pył/para przy ziemi (stockowy ModuleSurfaceFX) też pod wyłącznikiem dymu
+            if (surf != null) foreach (ModuleSurfaceFX s in surf) if (s.enabled != BalancerSettings.Smoke) s.enabled = BalancerSettings.Smoke;
             float p = 0f;
             if (BalancerSettings.Smoke && engine.EngineIgnited && !engine.flameout && engine.finalThrust > 0.01f)
                 p = vessel.mainBody.atmosphere ? Mathf.Clamp01(engine.currentThrottle) * TrailFactor(vessel.altitude, vessel.heightFromTerrain >= 0 ? vessel.heightFromTerrain : vessel.altitude) : 0f;
