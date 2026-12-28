@@ -329,12 +329,16 @@ namespace RSSBalancer
                         // silniczki odrzutu na odrzucanej części (owiewka N1: paliwo stałe, staging = false – stage by ich nie zapalił)
                         if (jd == null || jd.kick)
                             foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
-                                if (!e.EngineIgnited && e.propellants != null && e.propellants.Exists(pr => pr.name == "SolidFuel"))
+                                if (e.propellants != null && e.propellants.Exists(pr => pr.name == "SolidFuel"))
                                 {
-                                    // 1.77: mocniejsze silniczki odrzutu z wzorca (kickThrust × ciąg, kickFuel × paliwo) – działa też na zapisanych craftach
+                                    // 1.77: silniczki osłony L3 są w craftcie w stage'u wieży SAS (inverseStage 13) – zapalały się i wypalały
+                                    // jeszcze na rakiecie (T+130 s), więc przy odrzucie nie było czym odepchnąć (loty 28.12 18:06 i 18:18).
+                                    // Teraz: zgaszenie, zatankowanie (kickFuel × pojemność) i ponowny zapłon dopiero po odłączeniu.
+                                    if (e.EngineIgnited) e.Shutdown();
+                                    e.flameout = false;
                                     if (jd != null && jd.kickThrust > 0 && jd.kickThrust != 1) { e.maxThrust *= (float)jd.kickThrust; e.maxFuelFlow *= (float)jd.kickThrust; }
-                                    if (jd != null && jd.kickFuel > 0 && jd.kickFuel != 1)
-                                        foreach (PartResource r in p.Resources) if (r.resourceName == "SolidFuel") { r.maxAmount *= jd.kickFuel; r.amount = r.maxAmount; }
+                                    double kf = jd != null && jd.kickFuel > 0 ? jd.kickFuel : 1;
+                                    foreach (PartResource r in p.Resources) if (r.resourceName == "SolidFuel") { r.maxAmount *= kf; r.amount = r.maxAmount; }
                                     e.Activate(); kick++;
                                 }
                     }
@@ -348,13 +352,23 @@ namespace RSSBalancer
                 double dt = met - aoJettWatchT;
                 if (dt >= aoJettNext)
                 {
-                    double dmin = double.MaxValue; string nm = "";
-                    foreach (Part p in aoJettWatch) if (p != null && p.vessel != vessel) foreach (Part q in vessel.parts) { double d = (q.transform.position - p.transform.position).magnitude; if (d < dmin) { dmin = d; nm = q.partInfo.title; } }
-                    if (dmin < double.MaxValue) FlightLogger.Event("Start na orbitę: odrzucone części po " + dt.ToString("F0", Inv) + " s – najbliżej rakiety " + dmin.ToString("F0", Inv) + " m (" + nm + ")" + (dmin < 15 ? " – UWAGA: nie odeszły!" : ""));
+                    // 1.77: środek masy odrzuconej części względem osi rakiety (początek modelu połówki osłony leży na osi rakiety – mylił pomiar)
+                    Vector3d ax = vessel.ReferenceTransform.up, c0 = vessel.CoMD; double latMin = double.MaxValue, axl = 0; int n = 0;
+                    foreach (Part p in aoJettWatch) if (p != null && p.vessel != vessel && p.rb != null)
+                    {
+                        Vector3d d = (Vector3d)p.rb.worldCenterOfMass - c0; double a = Vector3d.Dot(d, ax); double lat = (d - ax * a).magnitude;
+                        if (lat < latMin) { latMin = lat; axl = a; } n++;
+                    }
+                    if (n > 0) FlightLogger.Event("Start na orbitę: odrzucone części po " + dt.ToString("F0", Inv) + " s – najbliższa " + latMin.ToString("F0", Inv) + " m od osi rakiety, " +
+                        (axl >= 0 ? axl.ToString("F0", Inv) + " m przed" : (-axl).ToString("F0", Inv) + " m za") + " środkiem masy" + (latMin < 6 && Math.Abs(axl) < 80 ? " – UWAGA: nie odeszły!" : ""));
                     aoJettNext = aoJettNext < 2 ? 2 : aoJettNext < 5 ? 5 : aoJettNext < 10 ? 10 : 1e9;
                     if (aoJettNext > 1e8) { aoJettWatch.Clear(); aoJettNext = 1; }
                 }
             }
+            // KSP po każdej zmianie statków (odłączenie) przelicza ignorowanie kolizji i potrafi je przywrócić – lot 18:06:
+            // połówka walca uderzyła w Blok V mimo „przenikania”. Dlatego ignorowanie ponawiane w każdym kroku fizyki.
+            if (aoGhost.Count > 0 && met < aoGhostUntil)
+                foreach (var g in aoGhost) if (g.Key != null && g.Value != null) Physics.IgnoreCollision(g.Key, g.Value, true);
             if (aoGhost.Count > 0 && met >= aoGhostUntil)
             {
                 foreach (var g in aoGhost) if (g.Key != null && g.Value != null) Physics.IgnoreCollision(g.Key, g.Value, false);
