@@ -630,6 +630,27 @@ namespace RSSBalancer
         // ---- akcje
         bool MoonAction(string key, string val)
         {
+            if (key == "noStage" || key == "jettison")
+            {
+                // 1.76: noStage = regex – odłączacze tych części nie odpalą się w stage'u (osłona LK i górna osłona Bloku D w N1-L3
+                // były w jednym stage'u z odrzutem Bloku G i odpadały po odlocie, a mają odpaść dopiero na orbicie Księżyca);
+                // jettison = regex – odłączenie tych części teraz + zapłon ich silniczków odrzutu na paliwo stałe
+                System.Text.RegularExpressions.Regex rx = new System.Text.RegularExpressions.Regex(val.Trim(), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                int c = 0, kick = 0;
+                foreach (Part p in vessel.parts.ToArray())
+                {
+                    if (p == null || p.partInfo == null || !rx.IsMatch(p.partInfo.name)) continue;
+                    List<ModuleDecouplerBase> ds = p.FindModulesImplementing<ModuleDecouplerBase>();
+                    if (ds.Count == 0) continue;
+                    if (key == "noStage") { foreach (ModuleDecouplerBase d in ds) d.staged = false; c++; continue; }
+                    EngineGroups.Decouple(p); c++;
+                    foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
+                        if (!e.EngineIgnited && e.propellants != null && e.propellants.Exists(pr => pr.name == "SolidFuel")) { e.Activate(); kick++; }
+                }
+                FlightLogger.Event("Program lotu: " + (key == "noStage" ? "bez odrzutu w stage'u" : "odrzut") + " „" + val + "” – " + c + " części" + (kick > 0 ? ", silniczki odrzutu: " + kick : ""));
+                if (c == 0) LastMessage += "\n" + key + ": brak części „" + val + "”.";
+                return true;
+            }
             if (key == "hibernate")
             {
                 // 1.72.2: rdzeń sondy w hibernacji (LK ma tylko baterie, RC-XS1 bierze 0,03 EC/s) – tylko z załogą na pokładzie
