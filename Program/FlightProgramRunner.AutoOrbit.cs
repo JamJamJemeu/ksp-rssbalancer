@@ -247,12 +247,15 @@ namespace RSSBalancer
         private List<KeyValuePair<double, List<Part>>> aoPreIgn = new List<KeyValuePair<double, List<Part>>>();
         private List<KeyValuePair<double, List<Part>>> aoJett = new List<KeyValuePair<double, List<Part>>>();
         private List<RocketTemplates.JettisonDef> aoJettDef = new List<RocketTemplates.JettisonDef>();
+        private List<KeyValuePair<Collider, Collider>> aoGhost = new List<KeyValuePair<Collider, Collider>>();
+        private double aoGhostUntil, aoJettWatchT, aoJettNext = 1;
+        private List<Part> aoJettWatch = new List<Part>();
         private List<KeyValuePair<double, List<ModuleEngines>>> aoDamageOff = new List<KeyValuePair<double, List<ModuleEngines>>>();
         private int aoMjLimit = int.MinValue;
 
         private void SetupPartEvents()
         {
-            aoCutoffs.Clear(); aoPreIgn.Clear(); aoJett.Clear(); aoJettDef.Clear(); aoMjLimit = int.MinValue;
+            aoCutoffs.Clear(); aoPreIgn.Clear(); aoJett.Clear(); aoJettDef.Clear(); aoMjLimit = int.MinValue; aoGhost.Clear(); aoJettWatch.Clear(); aoJettNext = 1;
             try
             {
                 string tn = FlightPrograms.TemplateOverride ?? FlightPrograms.SavedTemplate(vessel.vesselName);
@@ -305,10 +308,21 @@ namespace RSSBalancer
                 // 1.75: i dopiero nad zadaną wysokością (owiewka N1: T+130 s było jeszcze 63 km i 0,5 kPa – połówki zdmuchiwało na rakietę)
                 if (jd != null && jd.alt > 0 && vessel.altitude < jd.alt * 1000) continue;
                 int kick = 0;
+                List<Collider> own = null;
                 foreach (Part p in aoJett[i].Value)
                     if (p != null && p.vessel == vessel)
                     {
                         EngineGroups.Decouple(p);
+                        // 1.77: odrzucona część przez chwilę nie zderza się z rakietą. Lot 28.12 16:33: połówki osłony L3 (zaczepione dołem
+                        // na barku Bloku V) przy przyspieszeniu ~3 g nie zdążały odejść na bok i zostawały na rakiecie – Blok G zniszczony T+236 s.
+                        if (jd == null || jd.ghost > 0)
+                        {
+                            if (own == null) { own = new List<Collider>(); foreach (Part q in vessel.parts) if (q != null && !aoJett[i].Value.Contains(q)) own.AddRange(q.GetComponentsInChildren<Collider>()); }
+                            foreach (Collider a in p.GetComponentsInChildren<Collider>())
+                                foreach (Collider b in own) if (a != null && b != null) { Physics.IgnoreCollision(a, b, true); aoGhost.Add(new KeyValuePair<Collider, Collider>(a, b)); }
+                            aoGhostUntil = met + (jd == null ? 6 : jd.ghost);
+                            aoJettWatch.Add(p); aoJettWatchT = met;
+                        }
                         // silniczki odrzutu na odrzucanej części (owiewka N1: paliwo stałe, staging = false – stage by ich nie zapalił)
                         if (jd == null || jd.kick)
                             foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
@@ -317,6 +331,24 @@ namespace RSSBalancer
                 FlightLogger.Event("Start na orbitę: odrzut " + aoJett[i].Value.Count + " części T+" + met.ToString("F1", Inv) + " s na " + (vessel.altitude / 1000).ToString("F1", Inv) +
                     " km, q " + (vessel.dynamicPressurekPa).ToString("F2", Inv) + " kPa" + (kick > 0 ? ", silniczki odrzutu: " + kick : ""));
                 aoJett.RemoveAt(i); if (i < aoJettDef.Count) aoJettDef.RemoveAt(i);
+            }
+            // 1.77: koniec „przenikania” odrzuconych części; kontrola, czy naprawdę odeszły od rakiety
+            if (aoJettWatch.Count > 0)
+            {
+                double dt = met - aoJettWatchT;
+                if (dt >= aoJettNext)
+                {
+                    double dmin = double.MaxValue; string nm = "";
+                    foreach (Part p in aoJettWatch) if (p != null && p.vessel != vessel) foreach (Part q in vessel.parts) { double d = (q.transform.position - p.transform.position).magnitude; if (d < dmin) { dmin = d; nm = q.partInfo.title; } }
+                    if (dmin < double.MaxValue) FlightLogger.Event("Start na orbitę: odrzucone części po " + dt.ToString("F0", Inv) + " s – najbliżej rakiety " + dmin.ToString("F0", Inv) + " m (" + nm + ")" + (dmin < 15 ? " – UWAGA: nie odeszły!" : ""));
+                    aoJettNext = aoJettNext < 2 ? 2 : aoJettNext < 5 ? 5 : aoJettNext < 10 ? 10 : 1e9;
+                    if (aoJettNext > 1e8) { aoJettWatch.Clear(); aoJettNext = 1; }
+                }
+            }
+            if (aoGhost.Count > 0 && met >= aoGhostUntil)
+            {
+                foreach (var g in aoGhost) if (g.Key != null && g.Value != null) Physics.IgnoreCollision(g.Key, g.Value, false);
+                aoGhost.Clear();
             }
             // 1.75: po gorącym rozdzieleniu – przywrócenie niszczenia strumieniem silnikom nowego stopnia
             for (int i = aoDamageOff.Count - 1; i >= 0; i--)

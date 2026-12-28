@@ -85,6 +85,7 @@ namespace RSSBalancer
             BalancerSettings.EnsureLoaded();
             GameEvents.onStageActivate.Add(OnStage);
             GameEvents.onPartDie.Add(OnPartDie);
+            GameEvents.onCollision.Add(OnCollision);
             GameEvents.onVesselChange.Add(OnVesselChange);
             GameEvents.onVesselCreate.Add(OnVesselCreate);
         }
@@ -93,6 +94,7 @@ namespace RSSBalancer
         {
             GameEvents.onStageActivate.Remove(OnStage);
             GameEvents.onPartDie.Remove(OnPartDie);
+            GameEvents.onCollision.Remove(OnCollision);
             GameEvents.onVesselChange.Remove(OnVesselChange);
             GameEvents.onVesselCreate.Remove(OnVesselCreate);
             Close("koniec sceny");
@@ -122,7 +124,27 @@ namespace RSSBalancer
         {
             if (writer == null || p == null || p.vessel != vessel) return;
             AddEvent("ZNISZCZONA część: " + Title(p) + " (temp. " + (HeatRatio(p) * 100).ToString("F0", Inv) + "% limitu, wys. " +
-                     (vessel.altitude / 1000.0).ToString("F1", Inv) + " km, q " + vessel.dynamicPressurekPa.ToString("F1", Inv) + " kPa)");
+                     (vessel.altitude / 1000.0).ToString("F1", Inv) + " km, q " + vessel.dynamicPressurekPa.ToString("F1", Inv) + " kPa)" + Nearest(p));
+        }
+
+        // 1.77: kto był obok niszczonej części – najbliższy inny statek (odłamek, owiewka, stopień) i jego prędkość względna
+        private string Nearest(Part p)
+        {
+            Vessel best = null; double bd = double.MaxValue;
+            foreach (Vessel v in FlightGlobals.VesselsLoaded)
+            {
+                if (v == null || v == vessel || v.parts == null) continue;
+                foreach (Part q in v.parts) { if (q == null) continue; double d = (q.transform.position - p.transform.position).magnitude; if (d < bd) { bd = d; best = v; } }
+            }
+            if (best == null || bd > 200) return "";
+            return ", najbliżej: " + best.vesselName + " (" + best.parts.Count + " cz.: " + best.parts[0].partInfo.name + ") " + bd.ToString("F1", Inv) + " m, Δv " +
+                   (best.obt_velocity - vessel.obt_velocity).magnitude.ToString("F1", Inv) + " m/s";
+        }
+
+        private void OnCollision(EventReport r)
+        {
+            if (r == null || r.origin == null || r.origin.vessel != vessel) return;
+            AddEvent("zderzenie: " + Title(r.origin) + " z " + r.other + Nearest(r.origin));
         }
 
         private void AddEvent(string e)
