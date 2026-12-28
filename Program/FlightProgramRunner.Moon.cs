@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
@@ -504,25 +505,36 @@ namespace RSSBalancer
             double inc = Num(pn.GetValue("moonWindowInc"), 51.6), park = Num(pn.GetValue("moonWindowPark"), 220), coast = Num(pn.GetValue("moonCoast"), 3600);
             double L, tTr;
             double now = Planetarium.GetUniversalTime();
-            // 1.74: moonWindowNight = true – woli okno w nocy nad wyrzutnią (jak 2. i 3. N1: łatwiejsza ewakuacja strefy), do 3 dób
-            bool night = (pn.GetValue("moonWindowNight") ?? "").Split(new[] { "//" }, StringSplitOptions.None)[0].Trim().ToLowerInvariant() == "true";
-            List<double> wins = FindMoonWindows(b, moon, inc, park, coast, night ? 3 : 2, out tTr);
+            // 1.74: moonWindowNight = true – woli okno w nocy nad wyrzutnią (jak 2. i 3. N1). 1.76: moonWindowTime = dzien | noc | dowolnie
+            // (domyślne w okienku), a w okienku osobne przyciski: najbliższe okno, najbliższe w dzień, najbliższe w nocy. Szuka do 4 dób.
+            string pref = ((pn.GetValue("moonWindowTime") ?? "").Split(new[] { "//" }, StringSplitOptions.None)[0].Trim().ToLowerInvariant());
+            if (pref.Length == 0 && (pn.GetValue("moonWindowNight") ?? "").Split(new[] { "//" }, StringSplitOptions.None)[0].Trim().ToLowerInvariant() == "true") pref = "noc";
+            bool night = pref.StartsWith("noc") || pref == "night", day = pref.StartsWith("dz") || pref == "day";
+            List<double> wins = FindMoonWindows(b, moon, inc, park, coast, 4, out tTr);
             L = wins.Count > 0 ? wins[0] : double.NaN;
+            double wDay = double.NaN, wNight = double.NaN;
             string dn = "";
             if (wins.Count > 0)
             {
                 List<string> lst = new List<string>();
-                foreach (double w in wins) { double e = SunElevationAt(b, vessel.latitude, vessel.longitude, w); lst.Add(KSPUtil.PrintTimeCompact(w - now, false) + (e < -6 ? " (noc)" : e < 0 ? " (zmierzch)" : " (dzień)")); }
-                if (night) { double nw = wins.Find(w => SunElevationAt(b, vessel.latitude, vessel.longitude, w) < -6); if (nw > 0) L = nw; }
+                foreach (double w in wins)
+                {
+                    double e = SunElevationAt(b, vessel.latitude, vessel.longitude, w);
+                    if (lst.Count < 8) lst.Add(KSPUtil.PrintTimeCompact(w - now, false) + (e < -6 ? " (noc)" : e < 0 ? " (zmierzch)" : " (dzień)"));
+                    if (double.IsNaN(wDay) && e > 5) wDay = w;            // dzień: Słońce co najmniej 5° nad horyzontem
+                    if (double.IsNaN(wNight) && e < -6) wNight = w;       // noc: za zmierzchem cywilnym
+                }
+                if (night && !double.IsNaN(wNight)) L = wNight;
+                if (day && !double.IsNaN(wDay)) L = wDay;
                 double eL = SunElevationAt(b, vessel.latitude, vessel.longitude, L);
                 dn = "\nNad wyrzutnią będzie wtedy " + (eL < -6 ? "noc" : eL < 0 ? "zmierzch" : "dzień") + " (Słońce " + eL.ToString("F0", Inv) + "°)." +
-                     (night ? " Wybrane: najbliższe okno w nocy." : "") + "\nOkna: " + string.Join(", ", lst.ToArray());
+                     (night ? " Program woli okno w nocy." : day ? " Program woli okno w dzień." : "") + "\nOkna: " + string.Join(", ", lst.ToArray());
             }
             if (wins.Count == 0)
             {
-                FlightLogger.Event("Okno na Księżyc: nie znaleziono w 2 dobach – start bez okna");
+                FlightLogger.Event("Okno na Księżyc: nie znaleziono w 4 dobach – start bez okna");
                 PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), "RSSBalancerMoonWindow", "Okno na Księżyc",
-                    "Nie znalazłem okna startowego w 2 dobach. Start teraz – odlot może wymagać dużej zmiany płaszczyzny.", "OK", false, HighLogic.UISkin);
+                    "Nie znalazłem okna startowego w 4 dobach. Start teraz – odlot może wymagać dużej zmiany płaszczyzny.", "OK", false, HighLogic.UISkin);
                 return;
             }
             double offNow = Math.Asin(Math.Max(-1, Math.Min(1, Vector3d.Dot(ParkNormalAt(b, vessel.latitude, vessel.longitude, inc, now), MoonDirAt(b, moon, now + coast + tTr))))) * 180 / Math.PI;
@@ -532,20 +544,26 @@ namespace RSSBalancer
             FlightLogger.Event("Okno na Księżyc: start za " + KSPUtil.PrintTimeCompact(L - now, false) + ", przelot " + (tTr / 3600).ToString("F0", Inv) + " h, teraz " + offNow.ToString("F1", Inv) + "° od płaszczyzny (skrętność " + moonHand + ")");
             launchHoldUT = double.PositiveInfinity;
             double Lc = L;
+            Action<double, string> go = (w, what) =>
+            {
+                launchHoldUT = w;
+                FlightLogger.Event("Okno na Księżyc: wybrano " + what + " – start za " + KSPUtil.PrintTimeCompact(w - Planetarium.GetUniversalTime(), false));
+                if (w - Planetarium.GetUniversalTime() > 60) ProgWarpTo(w - 15);
+            };
+            var btns = new List<DialogGUIBase>();
+            btns.Add(new DialogGUIButton("Tak – przyspiesz do okna (" + KSPUtil.PrintTimeCompact(Lc - now, false) + ")", () => go(Lc, "okno")));
+            if (!double.IsNaN(wDay) && Math.Abs(wDay - Lc) > 1) { double w = wDay; btns.Add(new DialogGUIButton("Najbliższe w dzień (" + KSPUtil.PrintTimeCompact(w - now, false) + ")", () => go(w, "okno w dzień"))); }
+            if (!double.IsNaN(wNight) && Math.Abs(wNight - Lc) > 1) { double w = wNight; btns.Add(new DialogGUIButton("Najbliższe w nocy (" + KSPUtil.PrintTimeCompact(w - now, false) + ")", () => go(w, "okno w nocy"))); }
+            if (double.IsNaN(wDay)) msg += "\n(W 4 dobach nie ma okna w dzień.)";
             PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new MultiOptionDialog("RSSBalancerMoonWindow", msg, "Okno na Księżyc", HighLogic.UISkin,
-                    new DialogGUIButton("Tak – przyspiesz do okna", () =>
-                    {
-                        launchHoldUT = Lc;
-                        FlightLogger.Event("Okno na Księżyc: wybrano – czekam do startu");
-                        if (Lc - Planetarium.GetUniversalTime() > 60) ProgWarpTo(Lc - 15);
-                    }),
+                    btns.Concat(new DialogGUIBase[] {
                     new DialogGUIButton("Nie – start teraz", () =>
                     {
                         launchHoldUT = double.NaN;
                         lastActivation = Planetarium.GetUniversalTime();
                         FlightLogger.Event("Okno na Księżyc: pominięte – start teraz");
-                    })),
+                    }) }).ToArray()),
                 false, HighLogic.UISkin);
         }
 

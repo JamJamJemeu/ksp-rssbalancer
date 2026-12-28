@@ -54,7 +54,7 @@ namespace RSSBalancer
         {
             if (!HighLogic.LoadedSceneIsFlight || engine == null || vessel == null) return;
             float p = 0f;
-            if (engine.EngineIgnited && !engine.flameout && engine.finalThrust > 0.01f)
+            if (BalancerSettings.Smoke && engine.EngineIgnited && !engine.flameout && engine.finalThrust > 0.01f)
                 p = vessel.mainBody.atmosphere ? Mathf.Clamp01(engine.currentThrottle) * TrailFactor(vessel.altitude, vessel.heightFromTerrain >= 0 ? vessel.heightFromTerrain : vessel.altitude) : 0f;
             if (Math.Abs(p - last) < 0.005f) return;
             last = p;

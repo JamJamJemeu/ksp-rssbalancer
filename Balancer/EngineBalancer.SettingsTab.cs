@@ -84,6 +84,8 @@ namespace RSSBalancer
                 if (!Mathf.Approximately(ks, BalancerSettings.KorolevStrength)) { BalancerSettings.KorolevStrength = ks; save = true; }
                 GUILayout.EndHorizontal();
             }
+            bool sm = GUILayout.Toggle(BalancerSettings.Smoke, " Dym przy starcie i smuga w atmosferze (Energia, N1, R-7, Proton)");
+            if (sm != BalancerSettings.Smoke) { BalancerSettings.Smoke = sm; save = true; }
             GUILayout.BeginHorizontal();
             bool hs = GUILayout.Toggle(BalancerSettings.HotStaging, " Gorące rozdzielenie – zapłon III stopnia", GUILayout.Width(280f));
             if (hs != BalancerSettings.HotStaging) { BalancerSettings.HotStaging = hs; save = true; }

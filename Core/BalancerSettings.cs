@@ -18,6 +18,7 @@ namespace RSSBalancer
         public static bool KorolevCross = true;
         public static float KorolevStrength = 1f;     // 0..3
         public static bool HotStaging = true;
+        public static bool Smoke = true;           // 1.76: dym przy starcie i smuga (ModuleRssbSmoke)
         public static float HotStagingLead = 1.5f;    // s przed wypaleniem rdzenia
         public static bool AutoCoreSeparation = false;
         public static bool Timeline = true;
@@ -74,6 +75,7 @@ namespace RSSBalancer
                 KorolevCross = B(n, "korolevCross", KorolevCross);
                 KorolevStrength = (float)D(n, "korolevStrength", KorolevStrength);
                 HotStaging = B(n, "hotStaging", HotStaging);
+                Smoke = B(n, "smoke", Smoke);
                 HotStagingLead = (float)D(n, "hotStagingLead", HotStagingLead);
                 AutoCoreSeparation = B(n, "autoCoreSeparation", AutoCoreSeparation);
                 Timeline = B(n, "timeline", Timeline);
@@ -117,6 +119,7 @@ namespace RSSBalancer
                 n.AddValue("korolevCross", KorolevCross.ToString());
                 n.AddValue("korolevStrength", S(KorolevStrength));
                 n.AddValue("hotStaging", HotStaging.ToString());
+                n.AddValue("smoke", Smoke.ToString());
                 n.AddValue("hotStagingLead", S(HotStagingLead));
                 n.AddValue("autoCoreSeparation", AutoCoreSeparation.ToString());
                 n.AddValue("timeline", Timeline.ToString());
