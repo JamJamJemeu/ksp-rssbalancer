@@ -254,12 +254,16 @@ namespace RSSBalancer
             // 1.75: RCS za słabe na tę masę (lot N1 28.12: L3 + Blok V/G ~200 t, RCS tylko LOK) – po sep.stuckTime s bez zmiany
             // odległości (±2 m) dalej manewr; sąsiad stoi w miejscu, więc nic nie grozi (wcześniej program czekał 300 s bez warpa).
             bool stuck = sepOn && now - sepStart > Tun.D("sep.stuckTime") && Math.Abs(d - sepD0) < 2;
-            if (n == null || d >= sepFarDist || (d >= SepSafeDist && lat >= SepLateral) || (sepOn && now - sepStart > Tun.D("sep.maxTime")) || stuck)
+            // 1.77: ponad sep.safeDist i rozchodzimy się (≥ połowa sep.openSpeed) – odstęp już tylko rośnie, dalej manewr.
+            // Lot N1 28.12 19:11: Blok V za L3 na linii lotu (w bok < 40 m), RCS dawał ~1 m/s – program czekał do 500 m / 300 s
+            // z zablokowanym warpem, a przy wolnej fizyce (ciężki statek) to kilkanaście minut.
+            Vector3d awq; bool diverging = n != null && d >= SepSafeDist && OpeningSpeed(n, out awq) >= 0.5 * SepOpenSpeed;
+            if (n == null || d >= sepFarDist || (d >= SepSafeDist && lat >= SepLateral) || diverging || (sepOn && now - sepStart > Tun.D("sep.maxTime")) || stuck)
             {
                 if (sepOn)
                 {
                     FlightLogger.Event("Odejście od „" + (sepVessel != null ? sepVessel.vesselName : "?") + "”: " +
-                                       (n == null ? "poza zasięgiem" : (stuck ? "RCS go nie odsuwa (za słabe na tę masę), " : now - sepStart > 300 ? "limit czasu 300 s, " : "") + "odległość " + d.ToString("F0", Inv) + " m, w bok od kierunku lotu " + lat.ToString("F0", Inv) + " m") + " – dalej manewr");
+                                       (n == null ? "poza zasięgiem" : (stuck ? "RCS go nie odsuwa (za słabe na tę masę), " : diverging ? "oddala się, " : now - sepStart > 300 ? "limit czasu 300 s, " : "") + "odległość " + d.ToString("F0", Inv) + " m, w bok od kierunku lotu " + lat.ToString("F0", Inv) + " m") + " – dalej manewr");
                     EndSeparation();
                     if (warpAfterSep && !double.IsNaN(mBurnUT) && mBurnUT - now > 90) ProgWarpTo(mBurnUT - 60);
                     warpAfterSep = false;
