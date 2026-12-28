@@ -39,7 +39,24 @@ namespace RSSBalancer
 
         public int BlockState { get { return blk == null || blk.st == 2 ? 1 : blk.st < 0 ? -1 : 0; } }
         bool BlkBusy { get { return blk != null && blk.st >= 0 && blk.st < 2; } }
-        public bool BlockBurning { get { return blk != null && blk.st == 1; } }
+        public bool BlockBurning
+        {
+            get
+            {
+                if (blk == null || blk.st != 1) return false;
+                // 1.77: mjNode – do węzła MechJeba przyspiesza czas sam (Node Executor, autowarp). Osłona traktowała całe czekanie
+                // na węzeł jak impuls i zatrzymywała ten warp (N1, odlot do Księżyca 29.12: „Przyspieszenie zatrzymane: trwa impuls”
+                // na 23 min przed węzłem). Teraz impuls = ciąg > 0 albo < 60 s do najbliższego węzła.
+                if (blk.kind == "mjnode" && vessel != null && vessel.ctrlState.mainThrottle < 0.01f)
+                {
+                    double nu = double.NaN;
+                    try { var pcs = vessel.patchedConicSolver; if (pcs != null && pcs.maneuverNodes.Count > 0) nu = pcs.maneuverNodes[0].UT; } catch { }
+                    if (double.IsNaN(nu)) nu = blk.ut;
+                    if (!double.IsNaN(nu) && Planetarium.GetUniversalTime() < nu - 60) return false;
+                }
+                return true;
+            }
+        }
 
         static double StepNum(ConfigNode n, string key, double def)
         {
