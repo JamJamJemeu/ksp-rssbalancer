@@ -146,7 +146,9 @@ namespace RSSBalancer
         }
 
         /// <summary>Zdarzenie stagingu: kind 't' = czas lotu [s], 'a' = wysokość [km], 'h' = gorące rozdzielenie (zostało ≤ v s pracy stopnia).</summary>
-        public class StageEv { public char kind; public double v; public int stage; public bool done; }
+        public class StageEv { public char kind; public double v; public int stage; public bool done;
+            // 1.75: gorące rozdzielenie w dwóch krokach – najpierw zapłon (hotLit), potem odrzut po wypaleniu niższego stopnia
+            public bool hotLit; public double hotT; public List<ModuleEngines> hotNew, hotOld; }
 
         /// <summary>„114:8 a110:6 h1.5:7” → zdarzenia (bez litery = czas lotu). Błędne pozycje pomija.</summary>
         public static List<StageEv> ParseStageAt(string txt)

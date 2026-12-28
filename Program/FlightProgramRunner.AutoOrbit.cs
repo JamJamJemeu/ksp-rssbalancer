@@ -246,10 +246,13 @@ namespace RSSBalancer
         private List<KeyValuePair<double, List<Part>>> aoCutoffs = new List<KeyValuePair<double, List<Part>>>();
         private List<KeyValuePair<double, List<Part>>> aoPreIgn = new List<KeyValuePair<double, List<Part>>>();
         private List<KeyValuePair<double, List<Part>>> aoJett = new List<KeyValuePair<double, List<Part>>>();
+        private List<RocketTemplates.JettisonDef> aoJettDef = new List<RocketTemplates.JettisonDef>();
+        private List<KeyValuePair<double, List<ModuleEngines>>> aoDamageOff = new List<KeyValuePair<double, List<ModuleEngines>>>();
+        private int aoMjLimit = int.MinValue;
 
         private void SetupPartEvents()
         {
-            aoCutoffs.Clear(); aoPreIgn.Clear(); aoJett.Clear();
+            aoCutoffs.Clear(); aoPreIgn.Clear(); aoJett.Clear(); aoJettDef.Clear(); aoMjLimit = int.MinValue;
             try
             {
                 string tn = FlightPrograms.TemplateOverride ?? FlightPrograms.SavedTemplate(vessel.vesselName);
@@ -259,7 +262,7 @@ namespace RSSBalancer
                 if (d == null) return;
                 RocketTemplates.Plan pl = RocketTemplates.StagingPlan(d, gs, vessel.parts);
                 if (!pl.ok) { FlightLogger.Event("Start na orbitę: wzorzec „" + d.name + "” nie pasuje – " + pl.error); return; }
-                aoCutoffs.AddRange(pl.cutoffs); aoPreIgn.AddRange(pl.preIgnites); aoJett.AddRange(pl.jettisons);
+                aoCutoffs.AddRange(pl.cutoffs); aoPreIgn.AddRange(pl.preIgnites); aoJett.AddRange(pl.jettisons); aoJettDef.AddRange(pl.jettisonDefs);
                 // odrzucane o czasie: wyłącz im odrzut w stage'u (np. pierścień S-II odpadałby razem z zapłonem S-II)
                 foreach (var j in aoJett)
                     foreach (Part p in j.Value)
@@ -298,11 +301,53 @@ namespace RSSBalancer
             for (int i = aoJett.Count - 1; i >= 0; i--)
             {
                 if (met < aoJett[i].Key) continue;
+                RocketTemplates.JettisonDef jd = i < aoJettDef.Count ? aoJettDef[i] : null;
+                // 1.75: i dopiero nad zadaną wysokością (owiewka N1: T+130 s było jeszcze 63 km i 0,5 kPa – połówki zdmuchiwało na rakietę)
+                if (jd != null && jd.alt > 0 && vessel.altitude < jd.alt * 1000) continue;
+                int kick = 0;
                 foreach (Part p in aoJett[i].Value)
-                    if (p != null && p.vessel == vessel) EngineGroups.Decouple(p);
-                FlightLogger.Event("Start na orbitę: odrzut " + aoJett[i].Value.Count + " części o czasie T+" + met.ToString("F1", Inv) + " s");
-                aoJett.RemoveAt(i);
+                    if (p != null && p.vessel == vessel)
+                    {
+                        EngineGroups.Decouple(p);
+                        // silniczki odrzutu na odrzucanej części (owiewka N1: paliwo stałe, staging = false – stage by ich nie zapalił)
+                        if (jd == null || jd.kick)
+                            foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
+                                if (!e.EngineIgnited && e.propellants != null && e.propellants.Exists(pr => pr.name == "SolidFuel")) { e.Activate(); kick++; }
+                    }
+                FlightLogger.Event("Start na orbitę: odrzut " + aoJett[i].Value.Count + " części T+" + met.ToString("F1", Inv) + " s na " + (vessel.altitude / 1000).ToString("F1", Inv) +
+                    " km, q " + (vessel.dynamicPressurekPa).ToString("F2", Inv) + " kPa" + (kick > 0 ? ", silniczki odrzutu: " + kick : ""));
+                aoJett.RemoveAt(i); if (i < aoJettDef.Count) aoJettDef.RemoveAt(i);
             }
+            // 1.75: po gorącym rozdzieleniu – przywrócenie niszczenia strumieniem silnikom nowego stopnia
+            for (int i = aoDamageOff.Count - 1; i >= 0; i--)
+            {
+                if (met < aoDamageOff[i].Key) continue;
+                foreach (ModuleEngines e in aoDamageOff[i].Value) if (e != null) e.exhaustDamage = true;
+                aoDamageOff.RemoveAt(i);
+            }
+        }
+
+        /// <summary>
+        /// 1.75: MechJeb (autostage) odpala każdy stage, który nie zrzuca pracującego silnika ani paliwa – w N1 zaraz po gorącym
+        /// rozdzieleniu Bloku B odpalił też wieżę SAS i osłonę (lot 28.12 03:46, T+116 s, 52 km, q 1,7 kPa), choć wzorzec chciał T+130 s.
+        /// Dopóki czeka zdarzenie „o czasie / na wysokości” dla stage'u X, limit autostage MechJeba = X+1 (nie odpali X).
+        /// </summary>
+        private void HoldMjAutostage()
+        {
+            int lim = aoLastStage;
+            foreach (FlightPrograms.StageEv ev in aoStageAt)
+                if (!ev.done && (ev.kind == 't' || ev.kind == 'a') && ev.stage >= aoLastStage && ev.stage < vessel.currentStage)
+                    lim = Math.Max(lim, ev.stage + 1);
+            if (lim == aoMjLimit) return;
+            aoMjLimit = lim;
+            foreach (Part p in vessel.parts)
+                foreach (PartModule pm in p.Modules)
+                    if (pm.GetType().Name == "MechJebCore")
+                    {
+                        object st = Module(pm, "MechJebModuleStagingController"); string err;
+                        if (st != null) MechJebPresets.SetMember(st, "AutostageLimit", lim.ToString(Inv), out err);
+                    }
+            FlightLogger.Event("Start na orbitę: limit autostage MechJeba = " + lim + (lim > aoLastStage ? " (stage " + (lim - 1) + " czeka na swój czas/wysokość)" : ""));
         }
 
         private void StageEventsTick()
@@ -323,8 +368,43 @@ namespace RSSBalancer
                 else if (ev.kind == 'a') { fire = vessel.altitude >= ev.v * 1000; why = "wysokość " + (vessel.altitude / 1000).ToString("F1", Inv) + " km"; }
                 else if (ev.kind == 'h')
                 {
-                    double rem = BurnRemaining();
-                    fire = rem >= 0 && rem <= ev.v; why = "gorące rozdzielenie, pracującemu stopniowi zostało " + rem.ToString("F1", Inv) + " s";
+                    // 1.75: gorące rozdzielenie jak w prawdziwej rakiecie – najpierw zapłon silników nowego stopnia PRZY
+                    // połączonych stopniach (gazy uchodzą przez kratownicę), odrzut dopiero, gdy niższy stopień się wypali.
+                    // Wcześniej stage zapłonu odpalał od razu też odłączacz (w N1 są w jednym stage'u): Blok A z 24 NK-15 na pełnym
+                    // ciągu dostawał wolną drogę i wbijał się w Blok B (lot 28.12 03:46: „rn.n1.blocka Exploded” 0,4 s po rozdzieleniu).
+                    if (!ev.hotLit)
+                    {
+                        double rem = BurnRemaining();
+                        if (rem < 0 || rem > ev.v) continue;
+                        ev.hotLit = true; ev.hotT = vessel.missionTime;
+                        ev.hotNew = new List<ModuleEngines>(); ev.hotOld = new List<ModuleEngines>();
+                        foreach (Part p in vessel.parts)
+                            foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
+                            {
+                                bool solid = e.propellants != null && e.propellants.Exists(pr => pr.name == "SolidFuel");
+                                if (p.inverseStage == ev.stage && !e.EngineIgnited && !solid) ev.hotNew.Add(e);
+                                else if (e.EngineIgnited && !e.flameout && !solid) ev.hotOld.Add(e);
+                            }
+                        if (ev.hotNew.Count == 0) { fire = true; why = "gorące rozdzielenie (stage " + ev.stage + " bez silników do zapłonu), zostało " + rem.ToString("F1", Inv) + " s"; }
+                        else
+                        {
+                            foreach (ModuleEngines e in ev.hotNew) { e.exhaustDamage = false; e.Activate(); }
+                            // strumień nowego stopnia nie niszczy niższego (połączonego, a potem odlatującego) przez 12 s
+                            aoDamageOff.Add(new KeyValuePair<double, List<ModuleEngines>>(vessel.missionTime + ev.v + 12, new List<ModuleEngines>(ev.hotNew)));
+                            FlightLogger.Event("Start na orbitę: gorące rozdzielenie – zapłon " + ev.hotNew.Count + " silników stage'u " + ev.stage +
+                                " przy połączonych stopniach, niższemu zostało " + rem.ToString("F1", Inv) + " s");
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        bool oldOn = false;
+                        foreach (ModuleEngines e in ev.hotOld)
+                            if (e != null && e.vessel == vessel && e.EngineIgnited && !e.flameout && e.finalThrust > 0.02f * e.maxThrust) oldOn = true;
+                        double since = vessel.missionTime - ev.hotT;
+                        fire = !oldOn || since > ev.v + 4;
+                        why = "gorące rozdzielenie – odrzut " + since.ToString("F1", Inv) + " s po zapłonie (" + (oldOn ? "limit czasu" : "niższy stopień wypalony") + ")";
+                    }
                 }
                 if (!fire) continue;
                 ev.done = true;
@@ -393,6 +473,7 @@ namespace RSSBalancer
                 // Odpala tylko, gdy NASTĘPNY stage to dokładnie ten z listy – jeśli już poszedł (MechJeb, ręcznie), pomija.
                 StageEventsTick();
                 PartEventsTick();
+                HoldMjAutostage();
                 // 1.71.3: strażnik – MechJeb włączony, silnik zapalony, a ciągu brak (gaz 0) przez 8 s poniżej orbity: jednorazowy restart
                 // MechJeba (lot 27.12 03:05: PVG z niepoliczonymi stopniami trzymał gaz 0 przez cały lot II stopnia)
                 if (aoPhase == AO.Ascent && now - aoStartUT > 5 && AscentEnabled() && AnyEngineLit() && EngineThrustKN() < 0.01 && o.PeA < atmTop)

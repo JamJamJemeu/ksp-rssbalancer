@@ -68,7 +68,7 @@ namespace RSSBalancer
         /// <summary>Zapłon wybranych silników stopnia przed jego stage'em (verniery III stopnia Protona).</summary>
         public class PreIgniteDef { public string stage = "", note = ""; public Regex part; public double lead = 3; }
         /// <summary>Odrzut części o czasie bezpośrednio odłączaczem, niezależnie od stage'a (pierścień S-II Saturna V).</summary>
-        public class JettisonDef { public string name = ""; public Regex part; public double at; }
+        public class JettisonDef { public string name = ""; public Regex part; public double at; public double alt; public bool kick = true; }
 
         public class RocketDef
         {
@@ -190,7 +190,7 @@ namespace RSSBalancer
                     foreach (ConfigNode c in sg.GetNodes("PREIGNITE"))
                         d.preIgnites.Add(new PreIgniteDef { stage = S(c, "stage"), part = new Regex(S(c, "part"), RegexOptions.IgnoreCase), lead = D(c, "lead", 3), note = S(c, "note") });
                     foreach (ConfigNode c in sg.GetNodes("JETTISON"))
-                        d.jettisons.Add(new JettisonDef { name = S(c, "name"), part = new Regex(S(c, "part"), RegexOptions.IgnoreCase), at = D(c, "at") });
+                        d.jettisons.Add(new JettisonDef { name = S(c, "name"), part = new Regex(S(c, "part"), RegexOptions.IgnoreCase), at = D(c, "at"), alt = D(c, "alt"), kick = S(c, "kick").ToLowerInvariant() != "false" });
                 }
                 catch (Exception ex) { err = d.name + ": błąd w CUTOFF/PREIGNITE/JETTISON (" + ex.Message + ")"; return null; }
             }
@@ -328,6 +328,7 @@ namespace RSSBalancer
             public readonly List<KeyValuePair<double, List<Part>>> cutoffs = new List<KeyValuePair<double, List<Part>>>();
             public readonly List<KeyValuePair<double, List<Part>>> preIgnites = new List<KeyValuePair<double, List<Part>>>();
             public readonly List<KeyValuePair<double, List<Part>>> jettisons = new List<KeyValuePair<double, List<Part>>>();
+            public readonly List<JettisonDef> jettisonDefs = new List<JettisonDef>();   // 1.75: równoległa do jettisons (wysokość, silniczki odrzutu)
         }
 
         /// <summary>count silników grupy najbliżej osi rakiety (środkowe / wewnętrzne).</summary>
@@ -435,8 +436,9 @@ namespace RSSBalancer
                     List<Part> ps = parts.FindAll(p => p != null && p.partInfo != null && jd.part.IsMatch(p.partInfo.name) &&
                         (p.FindModuleImplementing<ModuleDecouple>() != null || p.FindModuleImplementing<ModuleAnchoredDecoupler>() != null));
                     if (ps.Count == 0) { pl.lines.Add((jd.name.Length > 0 ? jd.name : jd.part.ToString()) + ": brak w rakiecie – pominięty"); continue; }
-                    pl.jettisons.Add(new KeyValuePair<double, List<Part>>(jd.at, ps));
-                    pl.lines.Add((jd.name.Length > 0 ? jd.name : ps[0].partInfo.title) + ": odrzut T+" + jd.at.ToString("0.#", c) + " s odłączaczem (jego stage nie odrzuca go wcześniej)");
+                    pl.jettisons.Add(new KeyValuePair<double, List<Part>>(jd.at, ps)); pl.jettisonDefs.Add(jd);
+                    pl.lines.Add((jd.name.Length > 0 ? jd.name : ps[0].partInfo.title) + ": odrzut T+" + jd.at.ToString("0.#", c) + " s" +
+                        (jd.alt > 0 ? " i nie niżej niż " + jd.alt.ToString("0.#", c) + " km" : "") + " odłączaczem (jego stage nie odrzuca go wcześniej)");
                 }
             if (d.stagingNote.Length > 0) pl.lines.Add(d.stagingNote);
             List<string> uniq = new List<string>();
