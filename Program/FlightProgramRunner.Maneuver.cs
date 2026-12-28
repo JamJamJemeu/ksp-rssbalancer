@@ -455,7 +455,10 @@ namespace RSSBalancer
                 {
                     bool atAp = mph == MPh.BurnP;
                     double tgt = atAp ? R + mPe * 1000 : R + mAp * 1000;
-                    double curV = atAp ? o.PeR : o.ApR;
+                    // 1.77: promień PRZECIWNEGO punktu orbity (2a − r) zamiast PeR/ApR. Lot N1 28.12 19:11: perygeum podnoszone
+                    // w apogeum 220 km doszło do 219,99 km – wtedy punkt impulsu sam stał się perygeum (219,99 < 220), PeR już nie rosło,
+                    // a program grzał dalej na minimalnym ciągu i podnosił apogeum (230 km i dalej). 2a − r zmienia się monotonicznie.
+                    double curV = 2 * o.semiMajorAxis - vessel.orbit.radius;
                     if (AxisBurn(curV, tgt, holdDir == Vector3d.forward)) NextManeuverPhase();
                     break;
                 }
