@@ -1,7 +1,7 @@
 # N1-L3 z blokami A/B/V Tantaresa (Libra) i resztą z RN (kratownice, osłony, SAS, G/D, LK, LOK, platforma, wieża).
 # Wejście: craft „N1-L3 RSS.craft”. Wyjście: „N1-L3 Tantares.craft”. Geometria zmierzona z .mu (tools/craft/n1_tantares.md w commicie).
 import re, sys, random
-SRC, DST = sys.argv[1], sys.argv[2]
+SRC, DST, RAMA_CFG = sys.argv[1], sys.argv[2], sys.argv[3]
 K = 1.58                       # skala TweakScale bloków Tantaresa (szczyt Bloku V ≈ dół osłony L3 RN, dół Bloku A ≈ platforma N1)
 X0, Z0 = 0.486122429, 1.80197287
 s = open(SRC, encoding='utf-8-sig').read()
@@ -59,7 +59,7 @@ def part(name, p, parent, links, attns, istg, dstg, sidx, sepI, mods, autostrut=
     return b
 NEW = {}
 nV = 'libra.lv.fuel.tank.s4.s3.1_%d' % nid(); nB = 'libra.lv.fuel.tank.s6.s4.1_%d' % nid()
-nA = 'libra.lv.fuel.tank.s7p5.s6.1_%d' % nid(); nC = 'libra.lv.engine.s7p5.1_%d' % nid()
+nA = 'libra.lv.fuel.tank.s7p5.s6.1_%d' % nid(); nC = 'rssb.n1.tantares.rama_%d' % nid()
 e39 = ['libra.lv.engine.s0.3_%d' % nid() for _ in range(4)]; e43 = ['libra.lv.engine.s0.2_%d' % nid() for _ in range(8)]
 ringV = [(0, 1.75), (0, -1.75), (1.75, 0), (-1.75, 0)]
 ringB = [(0, 2.375), (0, -2.375), (2.375, 0), (-2.375, 0), (1.679379, 1.679379), (1.679379, -1.679379), (-1.679379, 1.679379), (-1.679379, -1.679379)]
@@ -85,7 +85,38 @@ for i, (x, z) in enumerate(ringB):
     part(e43[i], [X0 + x * K, yB - 4.325 * K - 1.4 * K, Z0 + z * K], nB, [], [node('top', nB, (0, 1.4 * K, 0), (0, K, 0))], 14, 19, i // 2, 12, ts_module(0.625, 0.625 * K))
 # Blok A + gromada silników
 part(nA, [X0, yA, Z0], aint, [nC], [node('top', aint, (0, 8.5 * K, 0), (0, K, 0)), node('bottom', nC, (0, -8.5 * K, 0), (0, -K, 0))], 14, 20, -1, 14, ts_module(7.5, 7.5 * K))
-part(nC, [X0, yC, Z0], nA, [plat], [node('top', nA, (0, 1.75 * K, 0), (0, K, 0))], 16, 21, 0, 14, ts_module(5, 5 * K))
+# rama Tantaresa bez dysz (rssb_n1_tantares_rama, tools/craft/n1_tantares_rama.py) + 30 × NK-15 z RN na jej węzłach e1..e30
+F15 = 1.38                       # TweakScale NK-15 (3.75 → 5.175): wylot śr. 1.6 m (prawdziwy 1.49), 24 silniki co 1.93 m po obwodzie
+ENG = [l.split('=')[1].split(',') for l in open(RAMA_CFG, encoding='utf-8').read().splitlines() if l.strip().startswith('node_stack_e')]
+ENG = [(float(x), float(y), float(z)) for x, y, z, *_ in ENG]
+nk_tpl = P[find('rn.NK-15')[0]]
+nk = ['rn.NK-15_%d' % nid() for _ in ENG]
+att = [node('top', aint if False else nA, (0, 1.75 * K, 0), (0, K, 0))]
+for i, (ex, ey, ez) in enumerate(ENG): att.append(node('e%d' % (i + 1), nk[i], (ex * K, ey * K, ez * K), (0, -K, 0)))
+part(nC, [X0, yC, Z0], nA, nk + [plat], att, 14, 20, -1, 14, ts_module(5, 5 * K))
+import math
+y_exit_new = None
+for i, (ex, ey, ez) in enumerate(ENG):
+    top = 1.1 * 0.56072 * F15
+    p = [X0 + ex * K, yC + ey * K - top, Z0 + ez * K]
+    phi = math.atan2(ex, ez)              # lokalne +Z silnika na zewnątrz (wystające -Z do środka)
+    q = '0,%.7g,0,%.7g' % (math.sin(phi / 2), math.cos(phi / 2))
+    b = nk_tpl
+    b = re.sub(r'\n\tpart = \S+', '\n\tpart = ' + nk[i], b, count=1)
+    b = setf(b, 'persistentId', str(random.randint(100000000, 4000000000)))
+    b = setf(b, 'pos', f3(p)); b = setf(b, 'rot', q); b = setf(b, 'attRot', q); b = setf(b, 'attRot0', q)
+    b = setf(b, 'attPos', '0,0,0'); b = setf(b, 'attPos0', f3([p[0] - X0, p[1] - yC, p[2] - Z0]))
+    b = re.sub(r'\n\tsym = [^\n]*', '', b); b = re.sub(r'\n\tlink = [^\n]*', '', b)
+    b = setf(b, 'sidx', str(i // 2)); b = setf(b, 'istg', '16'); b = setf(b, 'sqor', '16')
+    b = re.sub(r'attN = top,[^\n]*', 'attN = top,%s_0|%.7g|0_0|%.7g|0_0|%.7g|0_0|%.7g|0' % (nC, top, 0.56072 * F15, top, 0.56072 * F15), b)
+    b = re.sub(r'attN = bottom,[^\n]*', 'attN = bottom,Null_0_0|%.7g|0_0|%.7g|0_0|%.7g|0_0|%.7g|0' % (-1.75 * 0.56072 * F15, -0.56072 * F15, -1.75 * 0.56072 * F15, -0.56072 * F15), b)
+    b = re.sub(r'(name = TweakScale\n(?:.*\n)*?\t\tcurrentScaleFactor = )\S+', lambda m: m.group(1) + '%.8g' % F15, b, count=1)
+    b = re.sub(r'(name = TweakScale\n(?:.*\n)*?\t\tcurrentScale = )\S+', lambda m: m.group(1) + '%.8g' % (3.75 * F15), b, count=1)
+    NEW[nk[i]] = {'pos': p, 'text': b}
+    ye = p[1] - 2.966 * 0.56072 * F15
+    y_exit_new = ye if y_exit_new is None else min(y_exit_new, ye)
+dy_plat = (y_exit_new - 1.355) - pos(plat)[1]
+print('wylot NK-15 %.3f, platforma %+.3f, silników %d' % (y_exit_new, dy_plat, len(nk)))
 # --- poprawki istniejących części
 def ren(t, a, b): return t.replace(a + '_', b + '_') if a != b else t
 def retarget(t, old, new): return t.replace(old, new)
@@ -114,12 +145,12 @@ for n in (plat, find('N1wieza')[0]):
 b = P[plat]; b = retarget(b, oldA, nC); b = setf(b, 'attPos0', f3([0, pos(plat)[1] - yC, 0])); P[plat] = b
 # --- złożenie
 out = re.sub(r'\nship = [^\n]*', '\nship = N1-L3 Tantares', '\n' + head, count=1)[1:]
-out = re.sub(r'\ndescription = [^\n]*', '\ndescription = N1-L3: bloki A, B, V z Tantaresa (Libra – NK-33/NK-43/NK-39) w skali TweakScale %.2f; kratownice, osłona L3 z wieżą SAS, Bloki G i D, LK, LOK, platforma i wieża z N1-L3 RSS (RN, N1_Bajkonur). RSSBalancer: wzorzec N1 (N1-L3), programy N1-L3 etap 1–4.' % K, out, count=1)
+out = re.sub(r'\ndescription = [^\n]*', '\ndescription = N1-L3: bloki A, B, V z Tantaresa (Libra – NK-33/NK-43/NK-39) w skali TweakScale %.2f, Blok A: rama Tantaresa + 30 × NK-15 z RN; kratownice, osłona L3 z wieżą SAS, Bloki G i D, LK, LOK, platforma i wieża z N1-L3 RSS (RN, N1_Bajkonur). RSSBalancer: wzorzec N1 (N1-L3), programy N1-L3 etap 1–4.' % K, out, count=1)
 for n in order:
     if n in removed:
         if n == oldV: out += '\nPART\n{' + NEW[nV]['text'] + ''.join('\nPART\n{' + NEW[e]['text'] for e in e39)
         elif n == oldB: out += '\nPART\n{' + NEW[nB]['text'] + ''.join('\nPART\n{' + NEW[e]['text'] for e in e43)
-        elif n == oldA: out += '\nPART\n{' + NEW[nA]['text'] + '\nPART\n{' + NEW[nC]['text']
+        elif n == oldA: out += '\nPART\n{' + NEW[nA]['text'] + '\nPART\n{' + NEW[nC]['text'] + ''.join('\nPART\n{' + NEW[e]['text'] for e in nk)
         continue
     out += '\nPART\n{' + P[n]
 open(DST, 'w', encoding='utf-8').write(out)
