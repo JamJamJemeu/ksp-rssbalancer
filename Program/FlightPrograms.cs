@@ -68,6 +68,23 @@ namespace RSSBalancer
             public ConfigNode node;
             public readonly List<string> description = new List<string>();
             public readonly List<Step> steps = new List<Step>();
+            /// <summary>1.72.4: „requires = regex” (może być kilka) – części, które statek musi mieć, żeby program do niego pasował.</summary>
+            public readonly List<string> requires = new List<string>();
+        }
+
+        /// <summary>Wpisy „requires” programu, których statek nie spełnia (pusta lista = pasuje albo program nic nie wymaga).</summary>
+        public static List<string> MissingParts(Program p, Vessel v)
+        {
+            List<string> miss = new List<string>();
+            if (p == null || v == null) return miss;
+            foreach (string r in p.requires)
+            {
+                System.Text.RegularExpressions.Regex rx;
+                try { rx = new System.Text.RegularExpressions.Regex(r, System.Text.RegularExpressions.RegexOptions.IgnoreCase); }
+                catch { miss.Add(r + " (zły regex)"); continue; }
+                if (!v.parts.Exists(x => x != null && x.partInfo != null && rx.IsMatch(x.partInfo.name))) miss.Add(r);
+            }
+            return miss;
         }
 
         public static readonly List<Program> Programs = new List<Program>();
@@ -287,6 +304,7 @@ namespace RSSBalancer
                     {
                         Program p = new Program { node = n, file = Path.GetFileName(f), name = n.GetValue("name") ?? Path.GetFileNameWithoutExtension(f) };
                         foreach (string d in n.GetValues("description")) p.description.Add(d);
+                        foreach (string r in n.GetValues("requires")) { string t = r.Split(new[] { "//" }, StringSplitOptions.None)[0].Trim(); if (t.Length > 0) p.requires.Add(t); }
                         int i = 0;
                         foreach (ConfigNode s in n.GetNodes("STEP"))
                             p.steps.Add(new Step { node = s, name = s.GetValue("name") ?? ("krok " + (++i)), delay = StepDelay(s), when = s.GetValue("when") ?? "always" });

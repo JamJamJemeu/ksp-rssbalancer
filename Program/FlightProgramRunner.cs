@@ -167,6 +167,15 @@ namespace RSSBalancer
             TakeoffDone = false;   // 1.71.2: flaga „start zakończony” poprzedniego programu nie przechodzi na nowy
             vessel = FlightGlobals.ActiveVessel;
             if (vessel == null || p == null || p.steps.Count == 0) { LastMessage = "Brak statku albo pusty program."; return; }
+            {
+                List<string> miss = FlightPrograms.MissingParts(p, vessel);
+                if (miss.Count > 0)
+                {
+                    LastMessage = "Program „" + p.name + "” nie pasuje do tego statku – brak części: " + string.Join(", ", miss.ToArray());
+                    FlightLogger.Event("Program lotu: " + LastMessage);
+                    return;
+                }
+            }
             foreach (FlightPrograms.Step s in p.steps) s.activatedAt = -1;
             Running = p;
             Current = 0;

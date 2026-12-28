@@ -237,9 +237,11 @@ namespace RSSBalancer
             progSearch = GUILayout.TextField(progSearch ?? "", GUILayout.MinWidth(160f));
             if (GUILayout.Button("X", GUILayout.Width(24f))) progSearch = "";
             GUILayout.EndHorizontal();
-            if (progFilterKey != progSearch)
+            Vessel pv = FlightGlobals.ActiveVessel;
+            string fkey = progSearch + "|" + (pv != null ? pv.id.ToString() + ":" + pv.parts.Count : "");
+            if (progFilterKey != fkey)
             {
-                progFilterKey = progSearch;
+                progFilterKey = fkey;
                 progFilter.Clear();
                 string[] words = Fold(progSearch).Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries);
                 for (int i = 0; i < names.Length; i++)
@@ -249,7 +251,11 @@ namespace RSSBalancer
                     foreach (string w in words) if (!hay.Contains(w)) { ok = false; break; }
                     if (ok) progFilter.Add(i);
                 }
-                progFilterNames = progFilter.ConvertAll(i => names[i]).ToArray();
+                // 1.72.4: programy z „requires” pasujące do statku – na górze listy, z ✓
+                Func<int, bool> fits = i => FlightPrograms.Programs[i].requires.Count > 0 && pv != null && FlightPrograms.MissingParts(FlightPrograms.Programs[i], pv).Count == 0;
+                List<int> top = progFilter.FindAll(i => fits(i)), rest = progFilter.FindAll(i => !fits(i));
+                progFilter.Clear(); progFilter.AddRange(top); progFilter.AddRange(rest);
+                progFilterNames = progFilter.ConvertAll(i => (fits(i) ? "✓ " : "") + names[i]).ToArray();
             }
             GUI.enabled = !busy;
             if (progFilter.Count == 0) GUILayout.Label("Brak programów pasujących do „" + progSearch + "”.");
@@ -264,6 +270,15 @@ namespace RSSBalancer
             GUI.enabled = true;
             FlightPrograms.Program p = busy ? run.Running : FlightPrograms.Programs[progSel];
             foreach (string d in p.description) GUILayout.Label("• " + d);
+            if (p.requires.Count > 0 && FlightGlobals.ActiveVessel != null)
+            {
+                // 1.72.4: czy program pasuje do statku (wpisy „requires”)
+                List<string> miss = FlightPrograms.MissingParts(p, FlightGlobals.ActiveVessel);
+                Color c0 = GUI.contentColor;
+                GUI.contentColor = miss.Count == 0 ? new Color(0.55f, 1f, 0.55f) : new Color(1f, 0.55f, 0.4f);
+                GUILayout.Label(miss.Count == 0 ? "✓ Pasuje do tego statku" : "⚠ Nie pasuje do tego statku – brak części: " + string.Join(", ", miss.ToArray()));
+                GUI.contentColor = c0;
+            }
             EndSection();
 
             // ---- kroki

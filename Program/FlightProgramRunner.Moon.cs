@@ -353,7 +353,9 @@ namespace RSSBalancer
             double agl = Agl();
             RendezvousInfo = blk.name + ": " + agl.ToString("F0", Inv) + " m nad gruntem, " + vessel.srfSpeed.ToString("F0", Inv) + " m/s";
             // odrzut: poniżej dropAgl, gdy stopień wyhamował do dropSpeed – albo najpóźniej na dropMinAgl (LK z RD-858 hamuje ~4 m/s²)
-            if (!double.IsNaN(mjDropAgl) && !vessel.Landed && (agl < mjDropAgl && vessel.srfSpeed < mjDropSpeed || agl < mjDropMinAgl || !double.IsNaN(mjDropUT)))
+            // 1.72.4: albo wcześniej, gdy stopniowi hamującemu skończy się paliwo (przepustnica jest, ciągu nie ma) – N1M: Blok Sr na styk
+            bool dry = vessel.ctrlState.mainThrottle > 0.1f && TotalThrust(vessel) < 0.01 && now > mjExecSince + 5;
+            if (!double.IsNaN(mjDropAgl) && !vessel.Landed && (agl < mjDropAgl && vessel.srfSpeed < mjDropSpeed || agl < mjDropMinAgl || dry || !double.IsNaN(mjDropUT)))
             {
                 if (double.IsNaN(mjDropUT))
                 {
@@ -396,13 +398,21 @@ namespace RSSBalancer
         /// <summary>Czynność na częściach pasujących do regex: decouple (odłączacze), ignite (zapłon silników), chute (spadochrony).</summary>
         int PartsAct(string regex, string what)
         {
+            // 1.72.4: „regex @Id1,Id2” – tylko silniki o tych engineID (np. LEK_PS: główny i sterujące, bez dociskowych)
+            HashSet<string> ids = null;
+            int at = regex.IndexOf(" @", StringComparison.Ordinal);
+            if (at >= 0)
+            {
+                ids = new HashSet<string>(regex.Substring(at + 2).Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase);
+                regex = regex.Substring(0, at).Trim();
+            }
             System.Text.RegularExpressions.Regex rx = new System.Text.RegularExpressions.Regex(regex, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             int cnt = 0;
             foreach (Part p in vessel.parts.ToArray())
             {
                 if (p == null || p.partInfo == null || !rx.IsMatch(p.partInfo.name)) continue;
                 if (what == "decouple" && (p.FindModuleImplementing<ModuleDecouple>() != null || p.FindModuleImplementing<ModuleAnchoredDecoupler>() != null)) { EngineGroups.Decouple(p); cnt++; }
-                if (what == "ignite") foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>()) if (!e.EngineIgnited) { e.Activate(); cnt++; }
+                if (what == "ignite") foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>()) if (!e.EngineIgnited && (ids == null || ids.Contains(e.engineID ?? ""))) { e.Activate(); cnt++; }
                 if (what == "chute") foreach (ModuleParachute c in p.FindModulesImplementing<ModuleParachute>()) if (c.deploymentState == ModuleParachute.deploymentStates.STOWED) { c.Deploy(); cnt++; }
             }
             return cnt;
@@ -535,6 +545,37 @@ namespace RSSBalancer
                     if (t > lead + 5) { ProgWarpTo(o.EndUT - lead); FlightLogger.Event("Program lotu: przyspieszam czas do zmiany strefy wpływu (za " + KSPUtil.PrintTimeCompact(t, false) + ")"); }
                 }
                 else FlightLogger.Event("Program lotu: warpto soi – tor nie wychodzi ze strefy " + o.referenceBody.bodyName);
+                return true;
+            }
+            if (key == "crewTo")
+            {
+                // 1.72.4: crewTo = regex – cała załoga przechodzi do pasujących części (np. LEK: z bloku mieszkalnego do kapsuły przed wejściem)
+                System.Text.RegularExpressions.Regex rx = new System.Text.RegularExpressions.Regex(val.Trim(), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                List<Part> dst = vessel.parts.FindAll(p => p != null && p.partInfo != null && rx.IsMatch(p.partInfo.name) && p.CrewCapacity > 0);
+                int moved = 0, left = 0;
+                foreach (Part src in vessel.parts.ToArray())
+                {
+                    if (src == null || dst.Contains(src) || src.protoModuleCrew.Count == 0) continue;
+                    foreach (ProtoCrewMember c in src.protoModuleCrew.ToArray())
+                    {
+                        Part to = dst.Find(p => p.protoModuleCrew.Count < p.CrewCapacity);
+                        if (to == null) { left++; continue; }
+                        src.RemoveCrewmember(c); to.AddCrewmember(c); moved++;
+                    }
+                }
+                if (moved > 0) { vessel.CrewListSetDirty(); Vessel.CrewWasModified(vessel); vessel.SpawnCrew(); GameEvents.onVesselCrewWasModified.Fire(vessel); }
+                FlightLogger.Event("Program lotu: załoga do „" + val + "” – przeniesiono " + moved + (left > 0 ? ", bez miejsca " + left : ""));
+                if (left > 0) LastMessage += "\ncrewTo: " + left + " kosmonautów nie zmieściło się w „" + val + "”.";
+                return true;
+            }
+            if (key == "actionGroup")
+            {
+                // 1.72.4: actionGroup = 1…10 – grupa akcji (np. LEK: 5 = silniczki dociskowe po przyziemieniu)
+                int g = (int)Num(val, 0);
+                KSPActionGroup[] cg = { KSPActionGroup.Custom01, KSPActionGroup.Custom02, KSPActionGroup.Custom03, KSPActionGroup.Custom04, KSPActionGroup.Custom05,
+                                        KSPActionGroup.Custom06, KSPActionGroup.Custom07, KSPActionGroup.Custom08, KSPActionGroup.Custom09, KSPActionGroup.Custom10 };
+                if (g >= 1 && g <= 10) { vessel.ActionGroups.ToggleGroup(cg[g - 1]); FlightLogger.Event("Program lotu: grupa akcji " + g); }
+                else LastMessage += "\nactionGroup: podaj 1–10.";
                 return true;
             }
             if (key == "ignite" || key == "chute")
