@@ -510,7 +510,8 @@ namespace RSSBalancer
             string pref = ((pn.GetValue("moonWindowTime") ?? "").Split(new[] { "//" }, StringSplitOptions.None)[0].Trim().ToLowerInvariant());
             if (pref.Length == 0 && (pn.GetValue("moonWindowNight") ?? "").Split(new[] { "//" }, StringSplitOptions.None)[0].Trim().ToLowerInvariant() == "true") pref = "noc";
             bool night = pref.StartsWith("noc") || pref == "night", day = pref.StartsWith("dz") || pref == "day";
-            List<double> wins = FindMoonWindows(b, moon, inc, park, coast, 4, out tTr);
+            // 1.77: szuka do 30 dób – okna przesuwają się o ~50 min na dobę (Księżyc), więc w 4 dobach często wszystkie wypadały w nocy
+            List<double> wins = FindMoonWindows(b, moon, inc, park, coast, 30, out tTr);
             L = wins.Count > 0 ? wins[0] : double.NaN;
             double wDay = double.NaN, wNight = double.NaN;
             string dn = "";
@@ -521,7 +522,7 @@ namespace RSSBalancer
                 {
                     double e = SunElevationAt(b, vessel.latitude, vessel.longitude, w);
                     if (lst.Count < 8) lst.Add(KSPUtil.PrintTimeCompact(w - now, false) + (e < -6 ? " (noc)" : e < 0 ? " (zmierzch)" : " (dzień)"));
-                    if (double.IsNaN(wDay) && e > 5) wDay = w;            // dzień: Słońce co najmniej 5° nad horyzontem
+                    if (double.IsNaN(wDay) && e > 10) wDay = w;           // dzień: Bajkonur w pełnym słońcu – Słońce co najmniej 10° nad horyzontem
                     if (double.IsNaN(wNight) && e < -6) wNight = w;       // noc: za zmierzchem cywilnym
                 }
                 if (night && !double.IsNaN(wNight)) L = wNight;
@@ -532,9 +533,9 @@ namespace RSSBalancer
             }
             if (wins.Count == 0)
             {
-                FlightLogger.Event("Okno na Księżyc: nie znaleziono w 4 dobach – start bez okna");
+                FlightLogger.Event("Okno na Księżyc: nie znaleziono w 30 dobach – start bez okna");
                 PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), "RSSBalancerMoonWindow", "Okno na Księżyc",
-                    "Nie znalazłem okna startowego w 4 dobach. Start teraz – odlot może wymagać dużej zmiany płaszczyzny.", "OK", false, HighLogic.UISkin);
+                    "Nie znalazłem okna startowego w 30 dobach. Start teraz – odlot może wymagać dużej zmiany płaszczyzny.", "OK", false, HighLogic.UISkin);
                 return;
             }
             double offNow = Math.Asin(Math.Max(-1, Math.Min(1, Vector3d.Dot(ParkNormalAt(b, vessel.latitude, vessel.longitude, inc, now), MoonDirAt(b, moon, now + coast + tTr))))) * 180 / Math.PI;
@@ -555,9 +556,9 @@ namespace RSSBalancer
             // przycisku „w dzień” nie było i wyglądało, jakby program nie pytał)
             Func<double, string> pora = w => { double e = SunElevationAt(b, vessel.latitude, vessel.longitude, w); return e < -6 ? "noc" : e < 0 ? "zmierzch" : "dzień"; };
             btns.Add(new DialogGUIButton("Najbliższe okno – za " + KSPUtil.PrintTimeCompact(Lc - now, false) + " (" + pora(Lc) + ")", () => go(Lc, "najbliższe okno")));
-            if (!double.IsNaN(wDay)) { double w = wDay; btns.Add(new DialogGUIButton("Start w dzień – za " + KSPUtil.PrintTimeCompact(w - now, false), () => go(w, "okno w dzień"))); }
+            if (!double.IsNaN(wDay)) { double w = wDay; btns.Add(new DialogGUIButton("Start w dzień – za " + KSPUtil.PrintTimeCompact(w - now, false) + " (Słońce " + SunElevationAt(b, vessel.latitude, vessel.longitude, w).ToString("F0", Inv) + "°)", () => go(w, "okno w dzień"))); }
             if (!double.IsNaN(wNight)) { double w = wNight; btns.Add(new DialogGUIButton("Start w nocy – za " + KSPUtil.PrintTimeCompact(w - now, false), () => go(w, "okno w nocy"))); }
-            if (double.IsNaN(wDay)) msg += "\n(W 4 dobach nie ma okna w dzień.)";
+            if (double.IsNaN(wDay)) msg += "\n(W 30 dobach nie ma okna w dzień.)";
             PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new MultiOptionDialog("RSSBalancerMoonWindow", msg, "Okno na Księżyc – kiedy startować?", HighLogic.UISkin,
                     btns.Concat(new DialogGUIBase[] {
