@@ -86,10 +86,17 @@ namespace RSSBalancer
             FlightPrograms.Program p = FlightPrograms.Programs.Find(x => string.Equals(x.name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
             if (p == null) { ScreenMessages.PostScreenMessage("Wznowienie: nie ma programu „" + name + "” – uruchom go sam", 8f, ScreenMessageStyle.UPPER_CENTER, Color.yellow); return; }
             resumeReady = save == "przed_zwolnieniem";
-            Begin(p);
+            Begin(p, true);
+            if (!Active)
+            {
+                Debug.Log("[RSSBalancer] Wznowienie: program „" + p.name + "” nie wystartował – " + LastMessage);
+                ScreenMessages.PostScreenMessage("Wznowienie nie wyszło: " + LastMessage, 10f, ScreenMessageStyle.UPPER_CENTER, Color.yellow);
+                return;
+            }
             if (step > 0 && step < p.steps.Count) { Current = step; resumeSkipSave = p.steps[step].node != null && p.steps[step].node.HasValue("save"); }   // 1.77: pomija tylko zapis wznawianego kroku, nie następnego
             FlightLogger.Event("Wznowienie po wczytaniu „" + save + "”: program „" + p.name + "”, krok „" + p.steps[Math.Min(step, p.steps.Count - 1)].name + "”" + (resumeReady ? " – od razu „gotowy do zwolnienia”" : ""));
             ScreenMessages.PostScreenMessage("Wznowiono program „" + p.name + "” (" + save + ")", 6f, ScreenMessageStyle.UPPER_CENTER);
+            Debug.Log("[RSSBalancer] Wznowienie po wczytaniu „" + save + "”: program „" + p.name + "”, krok " + Current);
         }
 
         /// <summary>Wołane w rozpędzaniu zaraz po starcie wznoszenia: przy wznowieniu pomija rozpędzanie i podciąganie.</summary>

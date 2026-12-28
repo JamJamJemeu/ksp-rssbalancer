@@ -161,12 +161,17 @@ namespace RSSBalancer
 
         public bool Active { get { return Running != null && Current >= 0 && Current < Running.steps.Count; } }
 
-        public void Begin(FlightPrograms.Program p)
+        public void Begin(FlightPrograms.Program p) { Begin(p, false); }
+
+        /// <param name="resume">1.77: wznowienie w połowie lotu – bez sprawdzania „requires” (N1 na orbicie nie ma już NK-15
+        /// Bloku A, więc wznowienie z quicksave'a 28.12 po cichu odmawiało startu programu).</param>
+        public void Begin(FlightPrograms.Program p, bool resume)
         {
             Stop();
             TakeoffDone = false;   // 1.71.2: flaga „start zakończony” poprzedniego programu nie przechodzi na nowy
             vessel = FlightGlobals.ActiveVessel;
             if (vessel == null || p == null || p.steps.Count == 0) { LastMessage = "Brak statku albo pusty program."; return; }
+            if (!resume)
             {
                 List<string> miss = FlightPrograms.MissingParts(p, vessel);
                 if (miss.Count > 0)
