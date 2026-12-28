@@ -382,13 +382,14 @@ namespace RSSBalancer
                             foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
                             {
                                 bool solid = e.propellants != null && e.propellants.Exists(pr => pr.name == "SolidFuel");
-                                if (p.inverseStage == ev.stage && !e.EngineIgnited && !solid) ev.hotNew.Add(e);
+                                // 1.76: także silniki stage'u już zapalone przez kogoś innego – i tak czekamy na wypalenie niższego
+                                if (p.inverseStage == ev.stage && !solid) ev.hotNew.Add(e);
                                 else if (e.EngineIgnited && !e.flameout && !solid) ev.hotOld.Add(e);
                             }
                         if (ev.hotNew.Count == 0) { fire = true; why = "gorące rozdzielenie (stage " + ev.stage + " bez silników do zapłonu), zostało " + rem.ToString("F1", Inv) + " s"; }
                         else
                         {
-                            foreach (ModuleEngines e in ev.hotNew) { e.exhaustDamage = false; e.Activate(); }
+                            foreach (ModuleEngines e in ev.hotNew) { e.exhaustDamage = false; if (!e.EngineIgnited) e.Activate(); }
                             // strumień nowego stopnia nie niszczy niższego (połączonego, a potem odlatującego) przez 12 s
                             aoDamageOff.Add(new KeyValuePair<double, List<ModuleEngines>>(vessel.missionTime + ev.v + 12, new List<ModuleEngines>(ev.hotNew)));
                             FlightLogger.Event("Start na orbitę: gorące rozdzielenie – zapłon " + ev.hotNew.Count + " silników stage'u " + ev.stage +

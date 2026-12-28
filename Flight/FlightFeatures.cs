@@ -88,6 +88,21 @@ namespace RSSBalancer
             SoyuzTemplate.Result id = SoyuzTemplate.Identify(groups);
             if (!id.ok) return;
 
+            // 1.76: rakieta z własnym wzorcem RSSBalancera (N1, Saturn, CZ… – nie Sojuz/Energia) ma staging ze wzorca. Bez tego
+            // logika Sojuza brała N1 za Sojuza (lot 28.12 05:21): połówki osłony L3 uznała za bloki boczne i pchnęła „krzyżem
+            // Korolowa” (rozbiły osłonę LK), a w T+232 s sama zapaliła Blok V – gorące rozdzielenie wzorca odpaliło wtedy od razu
+            // odrzut Bloku B na pełnym ciągu i Blok B rozbił silniki NK-21.
+            try
+            {
+                string tn = FlightPrograms.SavedTemplate(v.vesselName);
+                RocketTemplates.RocketDef d = string.IsNullOrEmpty(tn) ? RocketTemplates.Best(groups) : tn == "-" ? null : RocketTemplates.Defs.Find(x => x.name == tn);
+                if (d != null && d.builtin < 0 && !EnergiaTemplate.Looks(id))
+                {
+                    Debug.Log("[RSSBalancer] FlightFeatures: „" + v.vesselName + "” ma wzorzec „" + d.name + "” – logika Sojuza (krzyż Korolowa, gorące rozdzielenie) wyłączona");
+                    return;
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("[RSSBalancer] FlightFeatures/wzorzec: " + e.Message); }
             boosterParts.AddRange(id.boosters.parts);
             coreParts.AddRange(id.core.parts);
             if (id.core.parts.Count > 0) coreDecoupler = EngineGroups.JettisonDecoupler(id.core.parts[0]);
