@@ -12,6 +12,7 @@ namespace RSSBalancer
     {
         private static string ResumePath { get { return Path.Combine(Paths.PluginData, "wznowienie.cfg"); } }
         private bool resumeChecked, resumeReady, resumeSkipSave;
+        private double loadUT = double.NaN;
 
         private void WriteResume() { WriteResume("przed_zwolnieniem", 0); }
 
@@ -55,6 +56,9 @@ namespace RSSBalancer
         private void Update()
         {
             if (resumeChecked) return;
+            // 1.77: czas gry z pierwszej klatki po wczytaniu – ciężki statek (N1) rozpakowuje się kilkanaście sekund,
+            // a czas na orbicie leci dalej; porównanie z „teraz” (±10 s) nie trafiało (quicksave 28.12 20:11 – brak wznowienia)
+            if (double.IsNaN(loadUT) && FlightGlobals.ready) loadUT = Planetarium.GetUniversalTime();
             Vessel v = FlightGlobals.ActiveVessel;
             if (!FlightGlobals.ready || v == null || v.packed || Time.timeSinceLevelLoad < 1f) return;
             resumeChecked = true;
@@ -66,15 +70,17 @@ namespace RSSBalancer
             if (!File.Exists(ResumePath) || Active) return;
             ConfigNode root = ConfigNode.Load(ResumePath);
             if (root == null) return;
-            ConfigNode n = null;
+            ConfigNode n = null; string miss = null;
             foreach (ConfigNode o in root.GetNodes("WZNOWIENIE"))
             {
                 uint pid; double ut;
                 if (!uint.TryParse(o.GetValue("vessel"), out pid) || pid != v.persistentId) continue;
-                if (!double.TryParse(o.GetValue("ut"), System.Globalization.NumberStyles.Float, Inv, out ut) || Math.Abs(Planetarium.GetUniversalTime() - ut) > 10) continue;
+                double t0 = double.IsNaN(loadUT) ? Planetarium.GetUniversalTime() : loadUT;
+                if (!double.TryParse(o.GetValue("ut"), System.Globalization.NumberStyles.Float, Inv, out ut)) continue;
+                if (Math.Abs(t0 - ut) > 10) { miss = "wpis „" + o.GetValue("save") + "” dla tego statku, ale czas gry różni się o " + (t0 - ut).ToString("F1", Inv) + " s"; continue; }
                 n = o; break;
             }
-            if (n == null) return;
+            if (n == null) { if (miss != null) Debug.Log("[RSSBalancer] Wznowienie: brak – " + miss); return; }
             string name = n.GetValue("program") ?? "", save = n.GetValue("save") ?? "";
             int step = (int)Num(n.GetValue("step"), 0);
             FlightPrograms.Program p = FlightPrograms.Programs.Find(x => string.Equals(x.name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
