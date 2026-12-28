@@ -70,6 +70,7 @@ namespace RSSBalancer
             if (!File.Exists(ResumePath) || Active) return;
             ConfigNode root = ConfigNode.Load(ResumePath);
             if (root == null) return;
+            Debug.Log("[RSSBalancer] Wznowienie: sprawdzam " + root.GetNodes("WZNOWIENIE").Length + " wpis(y) – statek " + v.vesselName + " (" + v.persistentId + "), czas wczytania " + (double.IsNaN(loadUT) ? "?" : loadUT.ToString("F1", Inv)));
             ConfigNode n = null; string miss = null;
             foreach (ConfigNode o in root.GetNodes("WZNOWIENIE"))
             {
@@ -77,7 +78,7 @@ namespace RSSBalancer
                 if (!uint.TryParse(o.GetValue("vessel"), out pid) || pid != v.persistentId) continue;
                 double t0 = double.IsNaN(loadUT) ? Planetarium.GetUniversalTime() : loadUT;
                 if (!double.TryParse(o.GetValue("ut"), System.Globalization.NumberStyles.Float, Inv, out ut)) continue;
-                if (Math.Abs(t0 - ut) > 10) { miss = "wpis „" + o.GetValue("save") + "” dla tego statku, ale czas gry różni się o " + (t0 - ut).ToString("F1", Inv) + " s"; continue; }
+                if (Math.Abs(t0 - ut) > 120) { miss = "wpis „" + o.GetValue("save") + "” dla tego statku, ale czas gry różni się o " + (t0 - ut).ToString("F1", Inv) + " s"; continue; }
                 n = o; break;
             }
             if (n == null) { if (miss != null) Debug.Log("[RSSBalancer] Wznowienie: brak – " + miss); return; }

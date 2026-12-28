@@ -153,7 +153,10 @@ namespace RSSBalancer
         }
 
         /// <summary>Start programu z zakładki (pliki czytane od nowa – zmiany w .cfg działają bez restartu KSP).</summary>
-        private void StartSelectedProgram()
+        private int startStep;
+        private void StartSelectedProgram() { StartSelectedProgram(0); }
+
+        private void StartSelectedProgram(int fromStep)
         {
             FlightProgramRunner run = FlightProgramRunner.Instance;
             if (run == null || run.Active) return;
@@ -167,7 +170,14 @@ namespace RSSBalancer
             FlightPrograms.StageAtOverride = hasAo ? aoStageAtTxt : null;
             FlightPrograms.TemplateOverride = hasAo && aoTpl.Length > 0 ? aoTpl : null;
             if (hasAo && FlightGlobals.ActiveVessel != null && aoTpl.Length > 0) FlightPrograms.SaveTemplate(FlightGlobals.ActiveVessel.vesselName, aoTpl);
-            run.Begin(FlightPrograms.Programs[progSel]); status = run.LastMessage;
+            FlightPrograms.Program sp = FlightPrograms.Programs[progSel];
+            run.Begin(sp, fromStep > 0); status = run.LastMessage;
+            if (fromStep > 0 && run.Active && fromStep < sp.steps.Count)
+            {
+                run.Current = fromStep;
+                status = "Program „" + sp.name + "” od kroku " + (fromStep + 1) + ": " + sp.steps[fromStep].name;
+                FlightLogger.Event("Program lotu: start od kroku „" + sp.steps[fromStep].name + "”");
+            }
         }
 
         /// <summary>Rakieta nierozpoznana – okno z listą wzorców (wybór wylicza staging i startuje program).</summary>
@@ -322,6 +332,18 @@ namespace RSSBalancer
                 if (GUILayout.Button("Zatrzymaj")) { run.Stop(); status = "Program zatrzymany."; }
             }
             GUILayout.EndHorizontal();
+            // 1.77: start od wybranego kroku – np. po wczytaniu quicksave'a w połowie lotu (programy nie są w zapisie gry)
+            if (run != null && !run.Active && p.steps.Count > 1)
+            {
+                GUILayout.BeginHorizontal();
+                if (startStep >= p.steps.Count) startStep = 0;
+                GUILayout.Label("Od kroku:", GUILayout.Width(70f));
+                if (GUILayout.Button("<", GUILayout.Width(26f))) startStep = Math.Max(0, startStep - 1);
+                GUILayout.Label((startStep + 1) + ". " + p.steps[startStep].name, GUILayout.Width(260f));
+                if (GUILayout.Button(">", GUILayout.Width(26f))) startStep = Math.Min(p.steps.Count - 1, startStep + 1);
+                if (startStep > 0 && GUILayout.Button("Start od tego kroku")) StartSelectedProgram(startStep);
+                GUILayout.EndHorizontal();
+            }
             EndSection();
 
             // ---- lądowanie
