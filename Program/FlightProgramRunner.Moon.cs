@@ -551,12 +551,15 @@ namespace RSSBalancer
                 if (w - Planetarium.GetUniversalTime() > 60) ProgWarpTo(w - 15);
             };
             var btns = new List<DialogGUIBase>();
-            btns.Add(new DialogGUIButton("Tak – przyspiesz do okna (" + KSPUtil.PrintTimeCompact(Lc - now, false) + ")", () => go(Lc, "okno")));
-            if (!double.IsNaN(wDay) && Math.Abs(wDay - Lc) > 1) { double w = wDay; btns.Add(new DialogGUIButton("Najbliższe w dzień (" + KSPUtil.PrintTimeCompact(w - now, false) + ")", () => go(w, "okno w dzień"))); }
-            if (!double.IsNaN(wNight) && Math.Abs(wNight - Lc) > 1) { double w = wNight; btns.Add(new DialogGUIButton("Najbliższe w nocy (" + KSPUtil.PrintTimeCompact(w - now, false) + ")", () => go(w, "okno w nocy"))); }
+            // 1.77: zawsze trzy wyraźne wybory z porą dnia nad wyrzutnią (wcześniej, gdy najbliższe okno było już w dzień,
+            // przycisku „w dzień” nie było i wyglądało, jakby program nie pytał)
+            Func<double, string> pora = w => { double e = SunElevationAt(b, vessel.latitude, vessel.longitude, w); return e < -6 ? "noc" : e < 0 ? "zmierzch" : "dzień"; };
+            btns.Add(new DialogGUIButton("Najbliższe okno – za " + KSPUtil.PrintTimeCompact(Lc - now, false) + " (" + pora(Lc) + ")", () => go(Lc, "najbliższe okno")));
+            if (!double.IsNaN(wDay)) { double w = wDay; btns.Add(new DialogGUIButton("Start w dzień – za " + KSPUtil.PrintTimeCompact(w - now, false), () => go(w, "okno w dzień"))); }
+            if (!double.IsNaN(wNight)) { double w = wNight; btns.Add(new DialogGUIButton("Start w nocy – za " + KSPUtil.PrintTimeCompact(w - now, false), () => go(w, "okno w nocy"))); }
             if (double.IsNaN(wDay)) msg += "\n(W 4 dobach nie ma okna w dzień.)";
             PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new MultiOptionDialog("RSSBalancerMoonWindow", msg, "Okno na Księżyc", HighLogic.UISkin,
+                new MultiOptionDialog("RSSBalancerMoonWindow", msg, "Okno na Księżyc – kiedy startować?", HighLogic.UISkin,
                     btns.Concat(new DialogGUIBase[] {
                     new DialogGUIButton("Nie – start teraz", () =>
                     {
