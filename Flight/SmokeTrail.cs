@@ -18,6 +18,9 @@ namespace RSSBalancer
     {
         [KSPField] public string effectName = "rssbSmoke";
         [KSPField] public string engineID = "";
+        /// <summary>1.77: false = bez chmury przy wyrzutni – do 150 m nad terenem nic, do 400 m narasta do zwykłej smugi
+        /// (cząsteczki uderzające w płytę/rów płomieniowy rozchodziły się poziomo na boki – N1, lot 28.12).</summary>
+        [KSPField] public bool groundCloud = true;
 
         private ModuleEngines engine;
         private float last = -1f;
@@ -59,7 +62,11 @@ namespace RSSBalancer
             if (surf != null) foreach (ModuleSurfaceFX s in surf) if (s.enabled != BalancerSettings.Smoke) s.enabled = BalancerSettings.Smoke;
             float p = 0f;
             if (BalancerSettings.Smoke && engine.EngineIgnited && !engine.flameout && engine.finalThrust > 0.01f)
-                p = vessel.mainBody.atmosphere ? Mathf.Clamp01(engine.currentThrottle) * TrailFactor(vessel.altitude, vessel.heightFromTerrain >= 0 ? vessel.heightFromTerrain : vessel.altitude) : 0f;
+            {
+                double agl = vessel.heightFromTerrain >= 0 ? vessel.heightFromTerrain : vessel.altitude;
+                p = vessel.mainBody.atmosphere ? Mathf.Clamp01(engine.currentThrottle) * TrailFactor(vessel.altitude, groundCloud ? agl : 1e9) : 0f;
+                if (!groundCloud) p *= Mathf.Clamp01((float)((agl - 150.0) / 250.0));
+            }
             if (Math.Abs(p - last) < 0.005f) return;
             last = p;
             part.Effect(effectName, p);

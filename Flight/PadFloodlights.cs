@@ -22,6 +22,7 @@ namespace RSSBalancer
 
         // ustawienia (Reflektory.cfg)
         bool enabledCfg = true, shadows = false;
+        string mode = "auto";   // 1.77: auto = nocą, on = zawsze (także w dzień), off = wyłączone
         float intensity = 1.5f, range = 300f, angle = 70f, sunOn = 4f, sunOff = -2f;
         Color color = new Color(1f, 0.94f, 0.82f);
         string clip = "LightAnim";
@@ -35,13 +36,20 @@ namespace RSSBalancer
         public static void DrawControls()
         {
             PadFloodlights f = inst;
-            GUILayout.Label("Reflektory wyrzutni (świecą nocą; zapis do PluginData/Reflektory.cfg):");
+            GUILayout.Label("Reflektory wyrzutni (zapis do PluginData/Reflektory.cfg):");
             if (f == null) { GUILayout.Label("  (działają w locie i w Centrum Kosmicznym)"); return; }
             bool ch = false;
             GUILayout.BeginHorizontal();
-            bool en = GUILayout.Toggle(f.enabledCfg, " włączone", GUILayout.Width(100f));
-            if (en != f.enabledCfg) { f.enabledCfg = en; ch = true; }
-            GUILayout.Label("reflektorów: " + f.lamps.Count);
+            // 1.77: tryb – samo nocą, zawsze (też w dzień) albo wyłączone
+            string[] mk = { "auto", "on", "off" }, ml = { "Nocą (auto)", "Zawsze (też w dzień)", "Wyłączone" };
+            string cur = !f.enabledCfg ? "off" : f.mode;
+            for (int i = 0; i < 3; i++)
+            {
+                bool sel = cur == mk[i];
+                if (GUILayout.Toggle(sel, ml[i], GUI.skin.button, GUILayout.Width(i == 1 ? 150f : 100f)) && !sel)
+                { f.mode = mk[i]; f.enabledCfg = mk[i] != "off"; ch = true; }
+            }
+            GUILayout.Label("  reflektorów: " + f.lamps.Count);
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
             GUILayout.Label("Jasność: " + f.intensity.ToString("F2"), GUILayout.Width(110f));
@@ -69,6 +77,7 @@ namespace RSSBalancer
                 string s = File.ReadAllText(f);
                 var inv = System.Globalization.CultureInfo.InvariantCulture;
                 s = SetVal(s, "enabled", enabledCfg ? "true" : "false");
+                s = SetVal(s, "mode", mode);
                 s = SetVal(s, "intensity", intensity.ToString("0.##", inv));
                 s = SetVal(s, "range", range.ToString("0", inv));
                 File.WriteAllText(f, s);
@@ -107,6 +116,9 @@ namespace RSSBalancer
                 ConfigNode n = root != null ? (root.GetNode("REFLEKTORY") ?? root) : null;
                 if (n == null) return;
                 enabledCfg = Val(n, "enabled", "true").ToLowerInvariant() != "false";
+                mode = Val(n, "mode", "auto").ToLowerInvariant();
+                if (mode != "on" && mode != "off") mode = "auto";
+                if (mode == "off") enabledCfg = false;
                 shadows = Val(n, "shadows", "false").ToLowerInvariant() == "true";
                 intensity = F(n, "intensity", intensity); range = F(n, "range", range); angle = F(n, "spotAngle", angle);
                 sunOn = F(n, "sunOn", sunOn); sunOff = F(n, "sunOff", sunOff);
@@ -147,7 +159,7 @@ namespace RSSBalancer
         void Scan()
         {
             lamps.RemoveAll(l => l.light == null || l.at == null);
-            if (!enabledCfg) return;
+            if (!enabledCfg && mode != "on") return;
             int added = 0;
             foreach (Animation a in FindObjectsOfType<Animation>())
             {
@@ -186,7 +198,7 @@ namespace RSSBalancer
                 CelestialBody b = FlightGlobals.getMainBody(p) ?? FlightGlobals.GetHomeBody();
                 Vector3d up = (p - b.position).normalized;
                 double elev = 90.0 - Vector3d.Angle(up, (sun.position - p).normalized);
-                float k = Mathf.Clamp01((float)((sunOn - elev) / Math.Max(0.1, sunOn - sunOff)));
+                float k = mode == "on" ? 1f : Mathf.Clamp01((float)((sunOn - elev) / Math.Max(0.1, sunOn - sunOff)));
                 l.light.enabled = k > 0.01f;
                 l.light.intensity = intensity * k;
                 l.light.range = range;
