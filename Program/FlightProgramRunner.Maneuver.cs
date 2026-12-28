@@ -232,6 +232,10 @@ namespace RSSBalancer
                     else if (!e.EngineIgnited) idle.Add(e);
                 }
             if (running || idle.Count == 0) return;
+            // 1.77: tylko silniki najbliższego stopnia (najwyższy inverseStage). Lot N1 28.12 18:18: po utracie Bloku V
+            // zapaliło się wszystko naraz – NK-19 (Blok G), Blok D, RD-858 LK i silnik LOK; LOK palił w port dokujący (przegrzanie, rozpad).
+            int top = int.MinValue; foreach (ModuleEngines e in idle) top = Math.Max(top, e.part.inverseStage);
+            idle.RemoveAll(e => e.part.inverseStage != top);
             var names = new List<string>();
             foreach (ModuleEngines e in idle) { e.Activate(); names.Add(e.part.partInfo != null ? e.part.partInfo.title : e.part.name); }
             FlightLogger.Event("Manewr orbitalny: zapłon " + idle.Count + " siln. (" + string.Join(", ", names.ToArray()) + ")");
