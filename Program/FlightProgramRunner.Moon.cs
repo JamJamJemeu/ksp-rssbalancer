@@ -64,6 +64,7 @@ namespace RSSBalancer
             string s = n.Trim().ToLowerInvariant();
             CelestialBody home = FlightGlobals.GetHomeBody();
             if (s == "earth" || s == "ziemia" || s == "home" || s == "kerbin") return home;
+            if (s == "cel" || s == "wybrane" || s == "goal") return Instance != null ? Instance.goalBody : null;   // 1.77: ciało wybrane w askBody
             foreach (CelestialBody b in FlightGlobals.Bodies) if (b.bodyName.ToLowerInvariant() == s) return b;
             if (s == "moon" || s == "księżyc" || s == "ksiezyc" || s == "mun")
                 foreach (CelestialBody b in FlightGlobals.Bodies) if (b.referenceBody == home && b != home) return b;
@@ -128,6 +129,7 @@ namespace RSSBalancer
                 string kind = mjArgs.Length > 0 ? mjArgs[0].ToLowerInvariant() : "";
                 BlkStart("mjnode", "MechJeb: " + val.Trim());
                 mjStageLimit = n.HasValue("stageLimit") ? StageSpec(n.GetValue("stageLimit"), -1) : -1; mjStageNextUT = double.NaN; blkNode = n;
+                goalAnswer = 0; goalNodes = null;
                 mjBody = null;
                 if (kind == "transfer" || kind == "correction" || kind == "circularize")
                 {
@@ -141,6 +143,7 @@ namespace RSSBalancer
                 RdvLog(blk.name + ": przygotowanie");
                 return true;
             }
+            if (k == "askbody") { AskBodyStart(val, n); return true; }      // 1.77: FlightProgramRunner.Goal.cs
             if (k == "mjlaunchwait")
             {
                 if (!BlkNeedTarget()) return true;
@@ -179,6 +182,14 @@ namespace RSSBalancer
             if (blk.st == 0)
             {
                 if (now < blk.t0 + 1.0) return;            // MechJeb przejmuje nowy cel w następnej klatce
+                if (goalNodes != null)                      // 1.77: czeka na odpowiedź w okienku (lot / teleport)
+                {
+                    if (goalAnswer == 0) { RendezvousInfo = blk.name + " – czeka na wybór w okienku"; return; }
+                    var gn = goalNodes; goalNodes = null;
+                    if (goalAnswer == 3) { GoalTeleport(); return; }
+                    if (goalAnswer == 4) { BlkFail("odlot anulowany"); return; }
+                    MjExecNodes(core, gn, now, goalAutoWarp); return;
+                }
                 string kind = mjArgs[0].ToLowerInvariant();
                 Assembly asm = core.GetType().Assembly;
                 object target = MjGet(core, "Target");
@@ -213,9 +224,12 @@ namespace RSSBalancer
                     }
                     else
                     {
-                        string tn = kind == "transfer" ? "MuMech.OperationGeneric" : kind == "correction" ? "MuMech.OperationCourseCorrection" : "MuMech.OperationMoonReturn";
+                        // 1.77: cel krąży wokół Słońca (planeta, my przy Ziemi) – odlot międzyplanetarny MechJeba w najbliższym oknie (kąt fazowy)
+                        bool interp = kind == "transfer" && mjBody.referenceBody != vessel.mainBody;
+                        string tn = interp ? "MuMech.OperationInterplanetaryTransfer" : kind == "transfer" ? "MuMech.OperationGeneric" : kind == "correction" ? "MuMech.OperationCourseCorrection" : "MuMech.OperationMoonReturn";
                         object op = Activator.CreateInstance(asm.GetType(tn));
-                        if (kind == "transfer")
+                        if (interp) MechJebPresets.SetMember(op, "WaitForPhaseAngle", "True", out err);
+                        else if (kind == "transfer")
                         {
                             MechJebPresets.SetMember(op, "Capture", "False", out err); MechJebPresets.SetMember(op, "PlanCapture", "False", out err);
                             // 1.72.2: Rendezvous = True – przechwycenie Księżyca (False = „Transfer”: tylko apogeum na wysokości jego orbity,
@@ -225,7 +239,7 @@ namespace RSSBalancer
                         }
                         else if (kind == "correction")
                         {
-                            double km = mjArgs.Length > 2 ? Num(mjArgs[2], 100) : 100;
+                            double km = mjArgs.Length > 2 ? (mjArgs[2].ToLowerInvariant() == "auto" ? GoalKm(mjBody) : Num(mjArgs[2], 100)) : 100;
                             if (!MechJebPresets.SetMember(op, "CourseCorrectFinalPeA", (km * 1000).ToString("F0", Inv), out err)) RdvLog("correction: " + err);
                         }
                         else
@@ -246,18 +260,12 @@ namespace RSSBalancer
                     BlkFail(blk.name + ": " + ie.Message); Debug.LogException(ie); return;
                 }
                 if (nodes.Count == 0) { BlkFail(blk.name + ": brak manewru"); return; }
-                vessel.RemoveAllManeuverNodesSafe();
-                MethodInfo place = core.GetType().Assembly.GetType("MuMech.VesselExtensions").GetMethod("PlaceManeuverNode", BindingFlags.Public | BindingFlags.Static);
-                double dvSum = 0;
-                foreach (var nd in nodes) { place.Invoke(null, new object[] { vessel, vessel.orbit, nd.Key, nd.Value }); dvSum += nd.Key.magnitude; }
-                mjExec = Module(core, "MechJebModuleNodeExecutor");
-                if (mjExec == null) { BlkFail("brak modułu Node Executor MechJeba"); return; }
-                MechJebPresets.SetMember(mjExec, "Autowarp", "True", out err);
-                ReleaseAttitude(); holdAttitude = false;
-                vessel.ActionGroups.SetGroup(KSPActionGroup.SAS, false);
-                MjCall(mjExec, nodes.Count > 1 ? "ExecuteAllNodes" : "ExecuteOneNode", this);
-                blk.st = 1; blk.ut = nodes[0].Value; mjExecSince = now;
-                RdvLog(blk.name + ": węzeł za " + KSPUtil.PrintTimeCompact(Math.Max(0, nodes[0].Value - now), false) + ", Δv " + dvSum.ToString("F0", Inv) + " m/s – wykonuje MechJeb (z przyspieszaniem czasu)");
+                // 1.77: „ask = true” – przed odlotem pytanie: lot z przyspieszaniem czasu / czas przyspieszam sam / teleport na orbitę celu
+                if (blkNode != null && (blkNode.GetValue("ask") ?? "").Split(new[] { "//" }, StringSplitOptions.None)[0].Trim().ToLowerInvariant() == "true" && goalAnswer == 0)
+                {
+                    goalNodes = nodes; AskGoalHow(now, nodes); return;
+                }
+                MjExecNodes(core, nodes, now, goalAutoWarp);
                 return;
             }
             // st == 1: wykonywanie
@@ -766,6 +774,7 @@ namespace RSSBalancer
             {
                 case "agl": return Agl();
                 case "athome": return vessel.mainBody == FlightGlobals.GetHomeBody() ? 1 : 0;
+                case "atgoal": return goalBody != null && vessel.mainBody == goalBody ? 1 : 0;      // 1.77: przy ciele z askBody
                 case "atmoon": return vessel.mainBody.referenceBody == FlightGlobals.GetHomeBody() && vessel.mainBody != FlightGlobals.GetHomeBody() ? 1 : 0;
             }
             return double.NaN;

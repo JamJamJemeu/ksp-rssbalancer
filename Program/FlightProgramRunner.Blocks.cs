@@ -328,6 +328,7 @@ namespace RSSBalancer
             switch (blk.kind)
             {
                 case "mjnode": MjNodeTick(now); return;
+                case "askbody": if (goalBody != null && goalPicked) BlkDone(blk.name + ": cel " + goalBody.bodyName + ", orbita " + goalKm.ToString("F0", Inv) + " km"); return;
                 case "mjland": MjLandTick(now); return;
                 case "lwait": MjLaunchWaitTick(now); return;
                 case "apsis":
