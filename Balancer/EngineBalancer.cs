@@ -23,7 +23,7 @@ namespace RSSBalancer
     {
         private const int WindowId = 0x52535342;
         private const string LockId = "RSSBalancer_WindowLock";
-        private static readonly string[] Tabs = { "Statek", "Grupy", "Rakiety", "Misja", "Program", "Presety", "MechJeb", "Ustawienia" };
+        private static readonly string[] Tabs = { "Statek", "Grupy", "Rakiety", "Misja", "Program", "Presety", "MechJeb", "Ustawienia", "Kerbale" };   // 1.73: Kerbale – Crew/KerbalRecruiter.cs
 
         private static bool show = false;
         // 1.71: zwijanie okna do paska okien (WindowTray) – położenie okno pamięta samo, tu tylko stan „zwinięte”
@@ -176,6 +176,7 @@ namespace RSSBalancer
                 case 5: DrawPresetsTab(); break;
                 case 6: DrawMechJebTab(); break;
                 case 7: DrawSettingsTab(); break;
+                case 8: KerbalRecruiter.Draw(); break;
             }
 
             if (!string.IsNullOrEmpty(status))
