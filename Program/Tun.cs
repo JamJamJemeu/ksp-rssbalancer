@@ -42,6 +42,7 @@ namespace RSSBalancer
             A("Odejście od stopnia", "sep.openSpeed", "1.0", "m/s", "prędkość rozchodzenia się, do której pcha RCS");
             A("Odejście od stopnia", "sep.far", "500", "m", "dalej niż tyle stopień nie przeszkadza (bez względu na kierunek)");
             A("Odejście od stopnia", "sep.maxTime", "300", "s", "najdłużej tyle trwa odchodzenie");
+            A("Odejście od stopnia", "sep.stuckTime", "30", "s", "1.75: po tylu sekundach bez zmiany odległości (RCS za słabe) – dalej manewr");
 
             // --- impulsy ---
             A("Impulsy", "burn.attTol", "3", "°", "silnik pracuje dopiero, gdy nos jest tak blisko kierunku impulsu");
