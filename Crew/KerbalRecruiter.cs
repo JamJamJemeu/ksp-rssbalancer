@@ -249,6 +249,8 @@ namespace RSSBalancer
             win = GUILayout.Window(WinId, win, id =>
             {
                 KerbalRecruiter.Draw();
+                GUILayout.Space(6f);
+                PadFloodlights.DrawControls();   // 1.76
                 if (GUILayout.Button("Zamknij (F8)")) show = false;
                 GUI.DragWindow();
             }, "RSSBalancer – Kerbale", GUILayout.Width(470f));

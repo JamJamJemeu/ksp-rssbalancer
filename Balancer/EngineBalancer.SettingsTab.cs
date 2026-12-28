@@ -14,6 +14,8 @@ namespace RSSBalancer
 
         private void DrawSettingsTab()
         {
+            PadFloodlights.DrawControls();   // 1.76
+            GUILayout.Space(6f);
             bool save = false;
 
             // ---------------------------------------------------------------- ekrany w locie

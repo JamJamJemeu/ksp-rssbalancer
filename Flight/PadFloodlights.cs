@@ -22,11 +22,65 @@ namespace RSSBalancer
 
         // ustawienia (Reflektory.cfg)
         bool enabledCfg = true, shadows = false;
-        float intensity = 4f, range = 400f, angle = 70f, sunOn = 4f, sunOff = -2f;
+        float intensity = 1.5f, range = 300f, angle = 70f, sunOn = 4f, sunOff = -2f;
         Color color = new Color(1f, 0.94f, 0.82f);
         string clip = "LightAnim";
         System.Text.RegularExpressions.Regex lampRx = new System.Text.RegularExpressions.Regex(@"^light_(\d+_[tb]|\d\d)$");
         DateTime cfgTime;
+
+        static PadFloodlights inst;
+        void Awake() { inst = this; }
+
+        /// <summary>1.76: suwaki jasności i zasięgu (zakładka Ustawienia RSSBalancera i okienko F8 w Centrum Kosmicznym). Zapis do Reflektory.cfg.</summary>
+        public static void DrawControls()
+        {
+            PadFloodlights f = inst;
+            GUILayout.Label("Reflektory wyrzutni (świecą nocą; zapis do PluginData/Reflektory.cfg):");
+            if (f == null) { GUILayout.Label("  (działają w locie i w Centrum Kosmicznym)"); return; }
+            bool ch = false;
+            GUILayout.BeginHorizontal();
+            bool en = GUILayout.Toggle(f.enabledCfg, " włączone", GUILayout.Width(100f));
+            if (en != f.enabledCfg) { f.enabledCfg = en; ch = true; }
+            GUILayout.Label("reflektorów: " + f.lamps.Count);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Jasność: " + f.intensity.ToString("F2"), GUILayout.Width(110f));
+            float v = GUILayout.HorizontalSlider(f.intensity, 0f, 8f, GUILayout.Width(200f));
+            v = Mathf.Round(v * 20f) / 20f;
+            if (Math.Abs(v - f.intensity) > 0.001f) { f.intensity = v; ch = true; }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Zasięg: " + f.range.ToString("F0") + " m", GUILayout.Width(110f));
+            float r = Mathf.Round(GUILayout.HorizontalSlider(f.range, 50f, 800f, GUILayout.Width(200f)) / 10f) * 10f;
+            if (Math.Abs(r - f.range) > 0.5f) { f.range = r; ch = true; }
+            GUILayout.EndHorizontal();
+            if (ch) { f.dirty = true; f.saveAt = Time.realtimeSinceStartup + 1.5f; }
+        }
+
+        bool dirty; float saveAt;
+        /// <summary>Zapisuje enabled / intensity / range w Reflektory.cfg – podmienia same wartości, komentarze zostają.</summary>
+        void SaveCfg()
+        {
+            dirty = false;
+            try
+            {
+                string f = Paths.InPluginData("Reflektory.cfg");
+                if (!File.Exists(f)) return;
+                string s = File.ReadAllText(f);
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                s = SetVal(s, "enabled", enabledCfg ? "true" : "false");
+                s = SetVal(s, "intensity", intensity.ToString("0.##", inv));
+                s = SetVal(s, "range", range.ToString("0", inv));
+                File.WriteAllText(f, s);
+                cfgTime = File.GetLastWriteTimeUtc(f);
+            }
+            catch (Exception e) { Debug.LogWarning("[RSSBalancer] Reflektory.cfg (zapis): " + e.Message); }
+        }
+        static string SetVal(string s, string key, string val)
+        {
+            var rx = new System.Text.RegularExpressions.Regex(@"(?m)^(\s*" + key + @"\s*=\s*)[^/\r\n]*?(\s*(//.*)?)$");
+            return rx.IsMatch(s) ? rx.Replace(s, m => m.Groups[1].Value + val + (m.Groups[2].Value.Length > 0 ? "          " + m.Groups[2].Value.TrimStart() : ""), 1) : s;
+        }
 
         bool Scene { get { return HighLogic.LoadedScene == GameScenes.FLIGHT || HighLogic.LoadedScene == GameScenes.SPACECENTER; } }
 
@@ -34,7 +88,8 @@ namespace RSSBalancer
         {
             if (!Scene) return;
             float now = Time.realtimeSinceStartup;
-            if (now > nextCfg) { nextCfg = now + 10f; LoadCfg(); }
+            if (dirty && now > saveAt) SaveCfg();
+            if (now > nextCfg && !dirty) { nextCfg = now + 10f; LoadCfg(); }
             if (now > nextScan) { nextScan = now + 5f; Scan(); }
             UpdateLights();
         }
@@ -134,6 +189,7 @@ namespace RSSBalancer
                 float k = Mathf.Clamp01((float)((sunOn - elev) / Math.Max(0.1, sunOn - sunOff)));
                 l.light.enabled = k > 0.01f;
                 l.light.intensity = intensity * k;
+                l.light.range = range;
             }
         }
 
