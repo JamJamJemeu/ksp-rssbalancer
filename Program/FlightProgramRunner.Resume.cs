@@ -81,7 +81,7 @@ namespace RSSBalancer
             if (p == null) { ScreenMessages.PostScreenMessage("Wznowienie: nie ma programu „" + name + "” – uruchom go sam", 8f, ScreenMessageStyle.UPPER_CENTER, Color.yellow); return; }
             resumeReady = save == "przed_zwolnieniem";
             Begin(p);
-            if (step > 0 && step < p.steps.Count) { Current = step; resumeSkipSave = true; }
+            if (step > 0 && step < p.steps.Count) { Current = step; resumeSkipSave = p.steps[step].node != null && p.steps[step].node.HasValue("save"); }   // 1.77: pomija tylko zapis wznawianego kroku, nie następnego
             FlightLogger.Event("Wznowienie po wczytaniu „" + save + "”: program „" + p.name + "”, krok „" + p.steps[Math.Min(step, p.steps.Count - 1)].name + "”" + (resumeReady ? " – od razu „gotowy do zwolnienia”" : ""));
             ScreenMessages.PostScreenMessage("Wznowiono program „" + p.name + "” (" + save + ")", 6f, ScreenMessageStyle.UPPER_CENTER);
         }
