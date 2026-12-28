@@ -33,7 +33,7 @@ namespace RSSBalancer
         double mjDropSpeed = 80, mjDropMinAgl = 1000;
         double mjLwAscent, mjLwDownrange, mjLwPark, mjLwUT1; Vector3d mjLwR1;
         double mjExecSince = double.NaN, mjStageNextUT = double.NaN, mjDropAgl = double.NaN, mjDropUT = double.NaN, mjTouch = 1.5;
-        bool mjLandAny; double mjLandLat, mjLandLon;
+        bool mjLandAny, mjLandLit; double mjLandLat, mjLandLon, mjLitMin = 5, mjLitMax = 20;
         CelestialBody mjBody;
         string[] mjArgs = new string[0];
         ConfigNode blkNode;
@@ -153,8 +153,10 @@ namespace RSSBalancer
             {
                 string[] w = val.Trim().Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
                 BlkStart("mjland", "lądowanie MechJeb (" + val.Trim() + ")");
-                mjLandAny = w.Length < 2;
-                if (!mjLandAny)
+                mjLandLit = w.Length > 0 && w[0].ToLowerInvariant() == "lit";
+                if (mjLandLit) { mjLitMin = w.Length > 1 ? Num(w[1], 5) : 5; mjLitMax = w.Length > 2 ? Num(w[2], 20) : 20; }
+                mjLandAny = !mjLandLit && w.Length < 2;
+                if (!mjLandAny && !mjLandLit)
                 {
                     mjLandLat = Num(w[0], double.NaN); mjLandLon = Num(w[1], double.NaN);
                     if (double.IsNaN(mjLandLat) || double.IsNaN(mjLandLon)) { BlkFail("mjLand: podaj „any” albo szerokość i długość"); return true; }
@@ -331,6 +333,13 @@ namespace RSSBalancer
                 MechJebPresets.SetMember(mjLandMod, "RCSAdjustment", "True", out err);
                 ReleaseAttitude(); holdAttitude = false;
                 vessel.ActionGroups.SetGroup(KSPActionGroup.SAS, false);
+                if (mjLandLit)
+                {
+                    double la, lo, el; string why;
+                    if (!FindLitSite(mjLitMin, mjLitMax, out la, out lo, out el, out why)) { BlkFail("lądowanie w świetle: " + why); return; }
+                    mjLandLat = la; mjLandLon = lo;
+                    RdvLog(blk.name + ": miejsce w świetle pod torem – " + la.ToString("F2", Inv) + ", " + lo.ToString("F2", Inv) + ", Słońce " + el.ToString("F1", Inv) + "° " + why);
+                }
                 try
                 {
                     if (mjLandAny) MjCall(mjLandMod, "LandUntargeted", this);
@@ -455,6 +464,15 @@ namespace RSSBalancer
         /// <summary>Najbliższe okno startowe na Księżyc w ciągu 2 dób: chwila startu, kąt Księżyca od płaszczyzny w chwili przylotu.</summary>
         bool FindMoonWindow(CelestialBody b, CelestialBody moon, double inc, double parkKm, double coast, out double L, out double tTr)
         {
+            List<double> all = FindMoonWindows(b, moon, inc, parkKm, coast, 2, out tTr);
+            L = all.Count > 0 ? all[0] : double.NaN;
+            return all.Count > 0;
+        }
+
+        /// <summary>1.74: wszystkie okna startowe na Księżyc w ciągu „days” dób (dwa na dobę).</summary>
+        List<double> FindMoonWindows(CelestialBody b, CelestialBody moon, double inc, double parkKm, double coast, double days, out double tTr)
+        {
+            List<double> res = new List<double>();
             double now = Planetarium.GetUniversalTime(), lat = vessel.latitude, lon = vessel.longitude;
             double r1 = b.Radius + parkKm * 1000, a = (r1 + moon.orbit.semiMajorAxis) / 2;
             tTr = Math.PI * Math.Sqrt(a * a * a / b.gravParameter);
@@ -466,18 +484,17 @@ namespace RSSBalancer
             Vector3d eM = (b.GetWorldSurfacePosition(mLat, mLon + 0.01, 0) - b.GetWorldSurfacePosition(mLat, mLon, 0)).normalized;
             if (Vector3d.Dot(m1 - m0, eM) < 0) moonHand = -1;
             Func<double, double> f = t => Vector3d.Dot(ParkNormalAt(b, lat, lon, inc, t), MoonDirAt(b, moon, t + coast + tt));
-            L = double.NaN;
             double step = 120, t0 = now + 600, f0 = f(t0);
-            for (double t1 = t0 + step; t1 < now + 2 * 86400; t1 += step)
+            for (double t1 = t0 + step; t1 < now + days * 86400; t1 += step)
             {
                 double f1 = f(t1);
                 if (Math.Sign(f1) == Math.Sign(f0)) { t0 = t1; f0 = f1; continue; }
                 double lo = t0, hi = t1, flo = f0;
                 for (int k = 0; k < 30; k++) { double m = (lo + hi) / 2, fm = f(m); if (Math.Sign(fm) == Math.Sign(flo)) { lo = m; flo = fm; } else hi = m; }
-                L = (lo + hi) / 2;
-                return true;
+                res.Add((lo + hi) / 2);
+                t0 = t1; f0 = f1;
             }
-            return false;
+            return res;
         }
 
         void AskMoonWindow(ConfigNode pn)
@@ -487,7 +504,21 @@ namespace RSSBalancer
             double inc = Num(pn.GetValue("moonWindowInc"), 51.6), park = Num(pn.GetValue("moonWindowPark"), 220), coast = Num(pn.GetValue("moonCoast"), 3600);
             double L, tTr;
             double now = Planetarium.GetUniversalTime();
-            if (!FindMoonWindow(b, moon, inc, park, coast, out L, out tTr))
+            // 1.74: moonWindowNight = true – woli okno w nocy nad wyrzutnią (jak 2. i 3. N1: łatwiejsza ewakuacja strefy), do 3 dób
+            bool night = (pn.GetValue("moonWindowNight") ?? "").Split(new[] { "//" }, StringSplitOptions.None)[0].Trim().ToLowerInvariant() == "true";
+            List<double> wins = FindMoonWindows(b, moon, inc, park, coast, night ? 3 : 2, out tTr);
+            L = wins.Count > 0 ? wins[0] : double.NaN;
+            string dn = "";
+            if (wins.Count > 0)
+            {
+                List<string> lst = new List<string>();
+                foreach (double w in wins) { double e = SunElevationAt(b, vessel.latitude, vessel.longitude, w); lst.Add(KSPUtil.PrintTimeCompact(w - now, false) + (e < -6 ? " (noc)" : e < 0 ? " (zmierzch)" : " (dzień)")); }
+                if (night) { double nw = wins.Find(w => SunElevationAt(b, vessel.latitude, vessel.longitude, w) < -6); if (nw > 0) L = nw; }
+                double eL = SunElevationAt(b, vessel.latitude, vessel.longitude, L);
+                dn = "\nNad wyrzutnią będzie wtedy " + (eL < -6 ? "noc" : eL < 0 ? "zmierzch" : "dzień") + " (Słońce " + eL.ToString("F0", Inv) + "°)." +
+                     (night ? " Wybrane: najbliższe okno w nocy." : "") + "\nOkna: " + string.Join(", ", lst.ToArray());
+            }
+            if (wins.Count == 0)
             {
                 FlightLogger.Event("Okno na Księżyc: nie znaleziono w 2 dobach – start bez okna");
                 PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), "RSSBalancerMoonWindow", "Okno na Księżyc",
@@ -497,7 +528,7 @@ namespace RSSBalancer
             double offNow = Math.Asin(Math.Max(-1, Math.Min(1, Vector3d.Dot(ParkNormalAt(b, vessel.latitude, vessel.longitude, inc, now), MoonDirAt(b, moon, now + coast + tTr))))) * 180 / Math.PI;
             string msg = "Okno startowe na " + moon.bodyName + ": start za " + KSPUtil.PrintTimeCompact(L - now, false) +
                          " – wtedy orbita " + park.ToString("F0", Inv) + " km / " + inc.ToString("F1", Inv) + "° będzie w płaszczyźnie Księżyca w chwili przylotu (przelot ok. " +
-                         (tTr / 86400).ToString("F1", Inv) + " doby).\nStart teraz: Księżyc " + Math.Abs(offNow).ToString("F0", Inv) + "° od płaszczyzny orbity – odlot byłby dużo droższy.\n\nPrzyspieszyć czas do okna?";
+                         (tTr / 86400).ToString("F1", Inv) + " doby)." + dn + "\nStart teraz: Księżyc " + Math.Abs(offNow).ToString("F0", Inv) + "° od płaszczyzny orbity – odlot byłby dużo droższy.\n\nPrzyspieszyć czas do okna?";
             FlightLogger.Event("Okno na Księżyc: start za " + KSPUtil.PrintTimeCompact(L - now, false) + ", przelot " + (tTr / 3600).ToString("F0", Inv) + " h, teraz " + offNow.ToString("F1", Inv) + "° od płaszczyzny (skrętność " + moonHand + ")");
             launchHoldUT = double.PositiveInfinity;
             double Lc = L;
@@ -516,6 +547,66 @@ namespace RSSBalancer
                         FlightLogger.Event("Okno na Księżyc: pominięte – start teraz");
                     })),
                 false, HighLogic.UISkin);
+        }
+
+        /// <summary>
+        /// 1.74: miejsce lądowania pod torem lotu, w którym w chwili przelotu Słońce stoi minSun…maxSun° nad horyzontem, najlepiej
+        /// rano (Słońce wschodzi – długie cienie, teren widać, jeszcze nie gorąco; jak w planach LK i Apollo). Szuka od 0,3 do 1,3
+        /// okrążenia naprzód (MechJeb potrzebuje chwili na zejście z orbity). Układ inercjalny orbity (zup): oś obrotu ciała = Z;
+        /// długość geograficzna z kąta względem statku teraz, poprawiona o obrót ciała do chwili przelotu.
+        /// </summary>
+        bool FindLitSite(double minSun, double maxSun, out double lat, out double lon, out double elev, out string why)
+        {
+            lat = lon = elev = double.NaN; why = "";
+            CelestialBody b = vessel.mainBody;
+            Orbit o = vessel.orbit;
+            if (o.eccentricity >= 1 || b == Planetarium.fetch.Sun) { why = "statek nie jest na orbicie ciała"; return false; }
+            double now = Planetarium.GetUniversalTime(), P = o.period;
+            Vector3d r0 = o.getRelativePositionAtUT(now), v0 = o.getOrbitalVelocityAtUT(now);
+            // kierunek: czy długość rośnie z kątem w zup (ruch na wschód) – po prędkości statku nad powierzchnią
+            Vector3d eW = (b.GetWorldSurfacePosition(vessel.latitude, vessel.longitude + 0.01, 0) - b.GetWorldSurfacePosition(vessel.latitude, vessel.longitude, 0)).normalized;
+            double eastSpeed = Vector3d.Dot(vessel.obt_velocity, eW);
+            double azRate = r0.x * v0.y - r0.y * v0.x;
+            double sgn = Math.Sign(eastSpeed) == Math.Sign(azRate) || Math.Abs(eastSpeed) < 1 ? 1 : -1;
+            double latChk = Math.Asin(r0.z / r0.magnitude) * 180 / Math.PI;
+            if (Math.Abs(latChk - vessel.latitude) > 1) why += "(oś obrotu: szer. " + latChk.ToString("F1", Inv) + " ≠ " + vessel.latitude.ToString("F1", Inv) + ") ";
+            double a0 = Math.Atan2(r0.y, r0.x);
+            Func<double, Vector3d> sunAt = t =>
+            {
+                CelestialBody sun = Planetarium.fetch.Sun;
+                Vector3d rs = Vector3d.zero; CelestialBody c = b;
+                while (c != null && c != sun && c.orbit != null) { rs += c.orbit.getRelativePositionAtUT(t); c = c.referenceBody; }
+                return (-rs).normalized;                                   // od ciała do Słońca (zup)
+            };
+            double rotRate = b.rotates && b.rotationPeriod > 0 ? 360.0 / b.rotationPeriod : 0;
+            double bestScore = double.MaxValue, mid = (minSun + maxSun) / 2;
+            bool found = false; string note = why, best = "";
+            for (double t = now + 0.3 * P; t < now + 1.3 * P; t += 30)
+            {
+                Vector3d r = o.getRelativePositionAtUT(t);
+                double e = 90 - Vector3d.Angle(r, sunAt(t));
+                if (e < minSun || e > maxSun) continue;
+                double la = Math.Asin(r.z / r.magnitude) * 180 / Math.PI, a = Math.Atan2(r.y, r.x);
+                double lo = 0, eChk = double.NaN;
+                // długość: kierunek kąta sprawdzony niezależnie – wysokość Słońca liczona po współrzędnych (jak okno pod lądowanie w dzień)
+                foreach (double sg in new[] { sgn, -sgn })
+                {
+                    lo = ((vessel.longitude + sg * (a - a0) * 180 / Math.PI - rotRate * (t - now) + 540) % 360) - 180;
+                    eChk = SunElevationAt(b, la, lo, t);
+                    if (Math.Abs(eChk - e) < 3) break;
+                }
+                if (Math.Abs(eChk - e) >= 3) { if (!note.Contains("niezgodność")) note += "(niezgodność wysokości Słońca " + e.ToString("F0", Inv) + "/" + eChk.ToString("F0", Inv) + "°) "; continue; }
+                bool morning = SunElevationAt(b, la, lo, t + 1800) > eChk;       // Słońce wschodzi = rano
+                double score = Math.Abs(e - mid) + (morning ? 0 : 30);
+                if (score < bestScore)
+                {
+                    bestScore = score; found = true; elev = e; lat = la; lon = lo;
+                    best = (morning ? "(rano)" : "(wieczorem – rano nie wypada na tym okrążeniu)") + ", przelot za " + KSPUtil.PrintTimeCompact(t - now, false);
+                }
+            }
+            why = best + " " + note;
+            if (!found) why = "na najbliższym okrążeniu nie ma miejsca ze Słońcem " + minSun.ToString("F0", Inv) + "–" + maxSun.ToString("F0", Inv) + "° (orbita prawie wzdłuż terminatora?) " + why;
+            return found;
         }
 
         // ---- akcje
