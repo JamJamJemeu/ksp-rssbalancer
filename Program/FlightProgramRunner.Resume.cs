@@ -84,8 +84,12 @@ namespace RSSBalancer
             if (n == null) { if (miss != null) Debug.Log("[RSSBalancer] Wznowienie: brak – " + miss); return; }
             string name = n.GetValue("program") ?? "", save = n.GetValue("save") ?? "";
             int step = (int)Num(n.GetValue("step"), 0);
+            // 1.77: lista programów wczytuje się dopiero przy otwarciu zakładki Program – po wczytaniu zapisu była pusta
+            // i wznowienie kończyło się samym 8-sekundowym napisem (quicksave 29.12 00:49). Teraz wczytanie tutaj.
+            if (FlightPrograms.Programs.Count == 0) FlightPrograms.Reload();
             FlightPrograms.Program p = FlightPrograms.Programs.Find(x => string.Equals(x.name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (p == null) { ScreenMessages.PostScreenMessage("Wznowienie: nie ma programu „" + name + "” – uruchom go sam", 8f, ScreenMessageStyle.UPPER_CENTER, Color.yellow); return; }
+            if (p == null) { FlightPrograms.Reload(); p = FlightPrograms.Programs.Find(x => string.Equals(x.name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)); }
+            if (p == null) { Debug.Log("[RSSBalancer] Wznowienie: nie ma programu „" + name + "” (programów: " + FlightPrograms.Programs.Count + ")"); ScreenMessages.PostScreenMessage("Wznowienie: nie ma programu „" + name + "” – uruchom go sam", 8f, ScreenMessageStyle.UPPER_CENTER, Color.yellow); return; }
             resumeReady = save == "przed_zwolnieniem";
             Begin(p, true);
             if (!Active)
