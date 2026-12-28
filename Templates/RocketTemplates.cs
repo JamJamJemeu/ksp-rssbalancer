@@ -68,7 +68,7 @@ namespace RSSBalancer
         /// <summary>Zapłon wybranych silników stopnia przed jego stage'em (verniery III stopnia Protona).</summary>
         public class PreIgniteDef { public string stage = "", note = ""; public Regex part; public double lead = 3; }
         /// <summary>Odrzut części o czasie bezpośrednio odłączaczem, niezależnie od stage'a (pierścień S-II Saturna V).</summary>
-        public class JettisonDef { public string name = ""; public Regex part; public double at; public double alt; public bool kick = true; public double ghost = 6; }
+        public class JettisonDef { public string name = ""; public Regex part; public double at; public double alt; public bool kick = true; public double ghost = 6, delay, kickThrust = 1, kickFuel = 1, eject; [NonSerialized] public double trig = -1; }
 
         public class RocketDef
         {
@@ -190,7 +190,7 @@ namespace RSSBalancer
                     foreach (ConfigNode c in sg.GetNodes("PREIGNITE"))
                         d.preIgnites.Add(new PreIgniteDef { stage = S(c, "stage"), part = new Regex(S(c, "part"), RegexOptions.IgnoreCase), lead = D(c, "lead", 3), note = S(c, "note") });
                     foreach (ConfigNode c in sg.GetNodes("JETTISON"))
-                        d.jettisons.Add(new JettisonDef { name = S(c, "name"), part = new Regex(S(c, "part"), RegexOptions.IgnoreCase), at = D(c, "at"), alt = D(c, "alt"), ghost = D(c, "ghost", 6), kick = S(c, "kick").ToLowerInvariant() != "false" });
+                        d.jettisons.Add(new JettisonDef { name = S(c, "name"), part = new Regex(S(c, "part"), RegexOptions.IgnoreCase), at = D(c, "at"), alt = D(c, "alt"), ghost = D(c, "ghost", 6), delay = D(c, "delay"), kickThrust = D(c, "kickThrust", 1), kickFuel = D(c, "kickFuel", 1), eject = D(c, "eject"), kick = S(c, "kick").ToLowerInvariant() != "false" });
                 }
                 catch (Exception ex) { err = d.name + ": błąd w CUTOFF/PREIGNITE/JETTISON (" + ex.Message + ")"; return null; }
             }

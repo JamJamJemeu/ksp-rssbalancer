@@ -265,7 +265,7 @@ namespace RSSBalancer
                 if (d == null) return;
                 RocketTemplates.Plan pl = RocketTemplates.StagingPlan(d, gs, vessel.parts);
                 if (!pl.ok) { FlightLogger.Event("Start na orbitę: wzorzec „" + d.name + "” nie pasuje – " + pl.error); return; }
-                aoCutoffs.AddRange(pl.cutoffs); aoPreIgn.AddRange(pl.preIgnites); aoJett.AddRange(pl.jettisons); aoJettDef.AddRange(pl.jettisonDefs);
+                aoCutoffs.AddRange(pl.cutoffs); aoPreIgn.AddRange(pl.preIgnites); aoJett.AddRange(pl.jettisons); aoJettDef.AddRange(pl.jettisonDefs); foreach (var jd0 in pl.jettisonDefs) if (jd0 != null) jd0.trig = -1;
                 // odrzucane o czasie: wyłącz im odrzut w stage'u (np. pierścień S-II odpadałby razem z zapłonem S-II)
                 foreach (var j in aoJett)
                     foreach (Part p in j.Value)
@@ -307,11 +307,14 @@ namespace RSSBalancer
                 RocketTemplates.JettisonDef jd = i < aoJettDef.Count ? aoJettDef[i] : null;
                 // 1.75: i dopiero nad zadaną wysokością (owiewka N1: T+130 s było jeszcze 63 km i 0,5 kPa – połówki zdmuchiwało na rakietę)
                 if (jd != null && jd.alt > 0 && vessel.altitude < jd.alt * 1000) continue;
+                // 1.77: delay – odrzut tyle sekund po spełnieniu warunku (osłona L3: najpierw stożki, potem walce)
+                if (jd != null && jd.delay > 0) { if (jd.trig < 0) jd.trig = met; if (met < jd.trig + jd.delay) continue; }
                 int kick = 0;
                 List<Collider> own = null;
                 foreach (Part p in aoJett[i].Value)
                     if (p != null && p.vessel == vessel)
                     {
+                        if (jd != null && jd.eject > 0) foreach (ModuleDecouple d in p.FindModulesImplementing<ModuleDecouple>()) d.ejectionForce = (float)jd.eject;
                         EngineGroups.Decouple(p);
                         // 1.77: odrzucona część przez chwilę nie zderza się z rakietą. Lot 28.12 16:33: połówki osłony L3 (zaczepione dołem
                         // na barku Bloku V) przy przyspieszeniu ~3 g nie zdążały odejść na bok i zostawały na rakiecie – Blok G zniszczony T+236 s.
@@ -326,7 +329,14 @@ namespace RSSBalancer
                         // silniczki odrzutu na odrzucanej części (owiewka N1: paliwo stałe, staging = false – stage by ich nie zapalił)
                         if (jd == null || jd.kick)
                             foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
-                                if (!e.EngineIgnited && e.propellants != null && e.propellants.Exists(pr => pr.name == "SolidFuel")) { e.Activate(); kick++; }
+                                if (!e.EngineIgnited && e.propellants != null && e.propellants.Exists(pr => pr.name == "SolidFuel"))
+                                {
+                                    // 1.77: mocniejsze silniczki odrzutu z wzorca (kickThrust × ciąg, kickFuel × paliwo) – działa też na zapisanych craftach
+                                    if (jd != null && jd.kickThrust > 0 && jd.kickThrust != 1) { e.maxThrust *= (float)jd.kickThrust; e.maxFuelFlow *= (float)jd.kickThrust; }
+                                    if (jd != null && jd.kickFuel > 0 && jd.kickFuel != 1)
+                                        foreach (PartResource r in p.Resources) if (r.resourceName == "SolidFuel") { r.maxAmount *= jd.kickFuel; r.amount = r.maxAmount; }
+                                    e.Activate(); kick++;
+                                }
                     }
                 FlightLogger.Event("Start na orbitę: odrzut " + aoJett[i].Value.Count + " części T+" + met.ToString("F1", Inv) + " s na " + (vessel.altitude / 1000).ToString("F1", Inv) +
                     " km, q " + (vessel.dynamicPressurekPa).ToString("F2", Inv) + " kPa" + (kick > 0 ? ", silniczki odrzutu: " + kick : ""));
