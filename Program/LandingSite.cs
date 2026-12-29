@@ -17,6 +17,9 @@ namespace RSSBalancer
     {
         public static string Body = "", Name = "", Mode = "";      // Mode: site | lit | any | "" (nie wybrano)
         public static double Lat, Lon;
+        /// <summary>1.77: odsunięcie miejsca lądowania od celu [m] i strona: auto (przed celem – zejście nie przelatuje nad nim), N, E, S, W.</summary>
+        public static double OffsetM = 200;
+        public static string OffsetDir = "auto";
         static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
 
         public override void OnLoad(ConfigNode n)
@@ -24,12 +27,15 @@ namespace RSSBalancer
             Body = n.GetValue("body") ?? ""; Name = n.GetValue("site") ?? ""; Mode = n.GetValue("mode") ?? "";
             double.TryParse(n.GetValue("lat") ?? "0", System.Globalization.NumberStyles.Float, Inv, out Lat);
             double.TryParse(n.GetValue("lon") ?? "0", System.Globalization.NumberStyles.Float, Inv, out Lon);
+            if (!double.TryParse(n.GetValue("offset") ?? "200", System.Globalization.NumberStyles.Float, Inv, out OffsetM)) OffsetM = 200;
+            OffsetDir = n.GetValue("offsetDir") ?? "auto";
         }
 
         public override void OnSave(ConfigNode n)
         {
             n.SetValue("body", Body, true); n.SetValue("site", Name, true); n.SetValue("mode", Mode, true);
             n.SetValue("lat", Lat.ToString("R", Inv), true); n.SetValue("lon", Lon.ToString("R", Inv), true);
+            n.SetValue("offset", OffsetM.ToString("R", Inv), true); n.SetValue("offsetDir", OffsetDir, true);
         }
 
         public static bool HasSite(CelestialBody b) { return Mode == "site" && b != null && Body == b.name; }
@@ -38,7 +44,13 @@ namespace RSSBalancer
             if (Mode == "") return "nie wybrano (w świetle, auto)";
             if (Mode == "lit") return "w świetle pod torem (auto)" + (Body != "" ? " – " + Body : "");
             if (Mode == "any") return "gdziekolwiek pod torem" + (Body != "" ? " – " + Body : "");
-            return Name + " (" + Body + " " + Lat.ToString("F2", Inv) + ", " + Lon.ToString("F2", Inv) + ")";
+            return Name + " (" + Body + " " + Lat.ToString("F2", Inv) + ", " + Lon.ToString("F2", Inv) + ")" +
+                   (OffsetM > 0 ? ", " + OffsetM.ToString("F0", Inv) + " m " + DirName(OffsetDir) : ", w samym punkcie");
+        }
+
+        public static string DirName(string d)
+        {
+            switch (d) { case "N": return "na północ"; case "E": return "na wschód"; case "S": return "na południe"; case "W": return "na zachód"; default: return "przed celem (auto)"; }
         }
     }
 
@@ -64,6 +76,47 @@ namespace RSSBalancer
                 sites.Add(new KeyValuePair<string, Vector2d>((o.vesselType == VesselType.Flag ? "flaga" : o.vesselType == VesselType.Base ? "baza" : "statek") + " „" + o.vesselName + "”", new Vector2d(o.latitude, o.longitude)));
             }
             return sites;
+        }
+
+        /// <summary>1.77: punkt lądowania odsunięty od celu o OffsetM w stronę OffsetDir. „auto” – przed celem patrząc wzdłuż toru
+        /// (zejście kończy się, zanim dojdzie nad cel, więc nie przelatuje ani nie siada na nim). Wielkie koło na kuli o promieniu ciała.</summary>
+        public static void Offset(Vessel v, CelestialBody b, double lat, double lon, out double lat2, out double lon2, out double brgOut)
+        {
+            lat2 = lat; lon2 = lon; brgOut = double.NaN;
+            double d = RssbLandingScenario.OffsetM;
+            if (d <= 0) return;
+            double brg;
+            switch (RssbLandingScenario.OffsetDir)
+            {
+                case "N": brg = 0; break;
+                case "E": brg = 90; break;
+                case "S": brg = 180; break;
+                case "W": brg = 270; break;
+                default:
+                    brg = 180;                                         // bez orbity przy celu: na południe
+                    if (v != null && v.mainBody == b)
+                    {
+                        Vector3d s = (b.GetWorldSurfacePosition(lat, lon, 0) - b.position).normalized;
+                        Vector3d nrm = Vector3d.Cross(v.CoMD - b.position, v.obt_velocity).normalized;
+                        Vector3d t = Vector3d.Cross(nrm, s).normalized;           // kierunek ruchu po torze nad celem
+                        Vector3d ahead = b.position + (s + t * 1e-3).normalized * b.Radius;
+                        double la = b.GetLatitude(ahead), lo = b.GetLongitude(ahead);
+                        double travel = Bearing(lat, lon, la, lo);
+                        brg = (travel + 180) % 360;                                     // przed celem = w stronę, z której nadlatujemy
+                    }
+                    break;
+            }
+            double R = b.Radius, dl = d / R, p1 = lat * Math.PI / 180, l1 = lon * Math.PI / 180, th = brg * Math.PI / 180;
+            double p2 = Math.Asin(Math.Sin(p1) * Math.Cos(dl) + Math.Cos(p1) * Math.Sin(dl) * Math.Cos(th));
+            double l2 = l1 + Math.Atan2(Math.Sin(th) * Math.Sin(dl) * Math.Cos(p1), Math.Cos(dl) - Math.Sin(p1) * Math.Sin(p2));
+            lat2 = p2 * 180 / Math.PI; lon2 = l2 * 180 / Math.PI; brgOut = brg;
+        }
+
+        static double Bearing(double lat1, double lon1, double lat2, double lon2)
+        {
+            double p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
+            double y = Math.Sin(dl) * Math.Cos(p2), x = Math.Cos(p1) * Math.Sin(p2) - Math.Sin(p1) * Math.Cos(p2) * Math.Cos(dl);
+            return (Math.Atan2(y, x) * 180 / Math.PI + 360) % 360;
         }
 
         /// <summary>Kąt [°] miejsca od płaszczyzny obecnej orbity (statek przy tym ciele), NaN – statek nie krąży wokół b.</summary>

@@ -155,6 +155,8 @@ namespace RSSBalancer
 
         /// <summary>Start programu z zakładki (pliki czytane od nowa – zmiany w .cfg działają bez restartu KSP).</summary>
         private int startStep;
+        static readonly double[] OffsetSteps = { 0, 50, 100, 200, 300, 500, 1000, 2000, 5000 };
+        static readonly string[] OffsetDirs = { "auto", "N", "E", "S", "W" };
         private void StartSelectedProgram() { StartSelectedProgram(0); }
 
         private void StartSelectedProgram(int fromStep)
@@ -360,6 +362,22 @@ namespace RSSBalancer
                 if (lb != null) LandingSites.Ask(lb, lv, chk => { if (chk != null) status = chk; });
             }
             GUILayout.EndHorizontal();
+            if (RssbLandingScenario.Mode == "site")
+            {
+                // 1.77: odsunięcie od celu (znacznik, flaga, baza) – żeby nie usiąść komuś na głowie
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("Od celu:", GUILayout.Width(60f));
+                int oi = Array.IndexOf(OffsetSteps, RssbLandingScenario.OffsetM); if (oi < 0) oi = 3;
+                if (GUILayout.Button("−", GUILayout.Width(26f)) && oi > 0) RssbLandingScenario.OffsetM = OffsetSteps[oi - 1];
+                GUILayout.Label(RssbLandingScenario.OffsetM > 0 ? RssbLandingScenario.OffsetM.ToString("F0", CultureInfo.InvariantCulture) + " m" : "w punkcie", GUILayout.Width(70f));
+                if (GUILayout.Button("+", GUILayout.Width(26f)) && oi < OffsetSteps.Length - 1) RssbLandingScenario.OffsetM = OffsetSteps[oi + 1];
+                GUILayout.Label("strona:", GUILayout.Width(50f));
+                int di = Array.IndexOf(OffsetDirs, RssbLandingScenario.OffsetDir); if (di < 0) di = 0;
+                if (GUILayout.Button("<", GUILayout.Width(26f))) RssbLandingScenario.OffsetDir = OffsetDirs[(di + OffsetDirs.Length - 1) % OffsetDirs.Length];
+                GUILayout.Label(RssbLandingScenario.DirName(RssbLandingScenario.OffsetDir), GUILayout.Width(120f));
+                if (GUILayout.Button(">", GUILayout.Width(26f))) RssbLandingScenario.OffsetDir = OffsetDirs[(di + 1) % OffsetDirs.Length];
+                GUILayout.EndHorizontal();
+            }
             if (run != null)
             {
                 bool day = GUILayout.Toggle(run.RequireDaylight, " Lądowanie w dzień (Słońce ≥ 10° nad lotniskiem)");

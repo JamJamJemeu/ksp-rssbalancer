@@ -368,7 +368,15 @@ namespace RSSBalancer
         {
             string md = RssbLandingScenario.Mode;
             mjLandLit = md == "lit"; mjLandAny = md == "any";
-            if (md == "site") { mjLandLat = RssbLandingScenario.Lat; mjLandLon = RssbLandingScenario.Lon; }
+            if (md == "site")
+            {
+                double la, lo, brg;
+                LandingSites.Offset(vessel, vessel.mainBody, RssbLandingScenario.Lat, RssbLandingScenario.Lon, out la, out lo, out brg);
+                mjLandLat = la; mjLandLon = lo;
+                if (RssbLandingScenario.OffsetM > 0)
+                    RdvLog(blk.name + ": lądowanie " + RssbLandingScenario.OffsetM.ToString("F0", Inv) + " m od „" + RssbLandingScenario.Name + "” (" + RssbLandingScenario.DirName(RssbLandingScenario.OffsetDir) +
+                           ", azymut " + brg.ToString("F0", Inv) + "°) – " + la.ToString("F4", Inv) + ", " + lo.ToString("F4", Inv));
+            }
             mjLandPicked = true;
             RdvLog(blk.name + ": " + LandingSites.Check(vessel).Replace("\n", " | "));
         }
