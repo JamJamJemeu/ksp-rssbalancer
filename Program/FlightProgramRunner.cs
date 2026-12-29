@@ -392,6 +392,7 @@ namespace RSSBalancer
             if (relBlocked && (!patternOn || !patRelease || vessel == null || vessel != FlightGlobals.ActiveVessel || !double.IsNaN(relSepUT))) ReleaseBlock(false, null);
             if (patternOn && vessel != null && vessel == FlightGlobals.ActiveVessel) Pattern();
             if (approachOn && vessel != null && vessel == FlightGlobals.ActiveVessel && !Active) Approach();
+            AbortTick();                     // 1.77: przerwanie lądowania – także bez programu
             if (!Active) { splitNew.Clear(); return; }
             if (vessel != null && vessel == FlightGlobals.ActiveVessel) FollowCommandPart();
             if (adoptTo != null && FlightGlobals.ActiveVessel == adoptTo) { vessel = adoptTo; adoptTo = null; FlightLogger.Event("Program lotu: dalej na „" + vessel.vesselName + "”"); }
