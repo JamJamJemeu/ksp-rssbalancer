@@ -129,7 +129,7 @@ namespace RSSBalancer
                 string kind = mjArgs.Length > 0 ? mjArgs[0].ToLowerInvariant() : "";
                 BlkStart("mjnode", "MechJeb: " + val.Trim());
                 mjStageLimit = n.HasValue("stageLimit") ? StageSpec(n.GetValue("stageLimit"), -1) : -1; mjStageNextUT = double.NaN; blkNode = n;
-                goalAnswer = 0; goalNodes = null; circFix = false; circWaitSoi = false;
+                goalAnswer = 0; goalNodes = null; circFix = false; circWaitSoi = false; circAligned = false;
                 mjBody = null;
                 if (kind == "transfer" || kind == "correction" || kind == "circularize")
                 {
@@ -221,14 +221,15 @@ namespace RSSBalancer
                         // Lot N1 29.12: korekta 4 doby przed Księżycem dała perycentrum −70 km (mały błąd impulsu × długi lot),
                         // program zaplanował hamowanie „w perycentrum −70 km” i LOK+LK uderzył w Księżyc.
                         double peKm = (p.PeR - mjBody.Radius) / 1000, safeKm = StepNum(blkNode, "minPe", 20), wantKm = StepNum(blkNode, "pe", 100);
-                        if (peKm < safeKm)
+                        bool align = StepNum(blkNode, "alignSite", 0) > 0 && RssbLandingScenario.HasSite(mjBody) && !circAligned && p.eccentricity >= 1;   // tylko na hiperboli (przed hamowaniem)
+                        if (peKm < safeKm || align)
                         {
                             if (vessel.mainBody != mjBody)
                             {
                                 if (!circWaitSoi)
                                 {
                                     circWaitSoi = true;
-                                    RdvLog(blk.name + ": perycentrum przy " + mjBody.bodyName + " " + peKm.ToString("F0", Inv) + " km (< " + safeKm.ToString("F0", Inv) + ") – czekam na wejście w strefę wpływu, tam poprawka do " + wantKm.ToString("F0", Inv) + " km");
+                                    RdvLog(blk.name + ": perycentrum przy " + mjBody.bodyName + " " + peKm.ToString("F0", Inv) + " km" + (align ? ", płaszczyzna pod miejsce lądowania „" + RssbLandingScenario.Name + "”" : " (< " + safeKm.ToString("F0", Inv) + ")") + " – czekam na wejście w strefę wpływu, tam poprawka do " + wantKm.ToString("F0", Inv) + " km");
                                     if (p.StartUT > now + 120) ProgWarpTo(p.StartUT + 60);
                                 }
                                 RendezvousInfo = blk.name + ": do strefy wpływu " + mjBody.bodyName + " " + KSPUtil.PrintTimeCompact(Math.Max(0, p.StartUT - now), false) + " (potem poprawka perycentrum)";
@@ -237,7 +238,18 @@ namespace RSSBalancer
                             circWaitSoi = false;
                             Type omc0 = asm.GetType("MuMech.OrbitalManeuverCalculator");
                             double uFix = now + 60;
-                            Vector3d dvFix = (Vector3d)omc0.GetMethod("DeltaVToChangePeriapsis", new[] { typeof(Orbit), typeof(double), typeof(double) }).Invoke(null, new object[] { vessel.orbit, uFix, mjBody.Radius + wantKm * 1000 });
+                            Vector3d dvFix;
+                            if (align && vessel.orbit.eccentricity >= 1)
+                            {
+                                dvFix = AlignDv(vessel.orbit, mjBody, uFix, mjBody.Radius + wantKm * 1000, RssbLandingScenario.Lat, RssbLandingScenario.Lon);
+                                circAligned = true;
+                                RdvLog(blk.name + ": płaszczyzna orbity przez miejsce lądowania „" + RssbLandingScenario.Name + "” + perycentrum " + wantKm.ToString("F0", Inv) + " km jednym impulsem");
+                            }
+                            else
+                            {
+                            if (align) circAligned = true;
+                            dvFix = (Vector3d)omc0.GetMethod("DeltaVToChangePeriapsis", new[] { typeof(Orbit), typeof(double), typeof(double) }).Invoke(null, new object[] { vessel.orbit, uFix, mjBody.Radius + wantKm * 1000 });
+                            }
                             nodes.Add(new KeyValuePair<Vector3d, double>(dvFix, uFix));
                             circFix = true;
                             RdvLog(blk.name + ": POPRAWKA perycentrum " + peKm.ToString("F0", Inv) + " → " + wantKm.ToString("F0", Inv) + " km, Δv " + dvFix.magnitude.ToString("F0", Inv) + " m/s (potem hamowanie)");
@@ -327,7 +339,39 @@ namespace RSSBalancer
             }
             BlkDone(blk.name + " – gotowe: " + info);
         }
-        bool circFix, circWaitSoi;
+        bool circFix, circWaitSoi, circAligned;
+
+        /// <summary>1.77: impuls na hiperboli przy wejściu w strefę wpływu: perycentrum = rpWant i płaszczyzna orbity zawiera kierunek
+        /// miejsca lądowania w chwili przejścia przez perycentrum (obrót ciała uwzględniony). Energia (|v|) bez zmian.
+        /// Sprawdzone offline (Księżyc, r = SOI, v∞ ~0,9 km/s): perycentrum dokładnie 100 km, miejsce w płaszczyźnie, Δv 50–90 m/s.</summary>
+        static Vector3d AlignDv(Orbit o, CelestialBody b, double ut, double rpWant, double lat, double lon)
+        {
+            Vector3d r = o.getRelativePositionAtUT(ut).xzy, v = o.getOrbitalVelocityAtUT(ut).xzy;
+            double rm = r.magnitude, vm = v.magnitude, mu = b.gravParameter;
+            Vector3d rh = r / rm;
+            double obt = o.getObtAtUT(ut), tPe = ut - obt;                    // hiperbola: ObT < 0 przed perycentrum
+            double rotDeg = b.rotationPeriod > 0 ? (tPe - Planetarium.GetUniversalTime()) / b.rotationPeriod * 360 : 0;
+            Vector3d s = (b.GetWorldSurfacePosition(lat, lon + rotDeg, 0) - b.position).normalized;
+            Vector3d n = Vector3d.Cross(rh, s);
+            if (n.magnitude < 1e-6) return Vector3d.zero;
+            n = n.normalized;
+            Vector3d ncur = Vector3d.Cross(r, v).normalized;
+            if (Vector3d.Dot(n, ncur) < 0) n = -n;
+            double E = vm * vm / 2 - mu / rm;
+            double h = rpWant * Math.Sqrt(2 * (E + mu / rpWant));
+            double vt = Math.Min(vm, h / rm), vr = -Math.Sqrt(Math.Max(0, vm * vm - vt * vt));
+            Vector3d vNew = vr * rh + vt * Vector3d.Cross(n, rh);
+            return vNew - v;
+        }
+
+        void ApplyLandingChoice()
+        {
+            string md = RssbLandingScenario.Mode;
+            mjLandLit = md == "lit"; mjLandAny = md == "any";
+            if (md == "site") { mjLandLat = RssbLandingScenario.Lat; mjLandLon = RssbLandingScenario.Lon; }
+            mjLandPicked = true;
+            RdvLog(blk.name + ": " + LandingSites.Check(vessel).Replace("\n", " | "));
+        }
 
 
         /// <summary>
@@ -375,9 +419,15 @@ namespace RSSBalancer
                 if (now < blk.t0 + 1.0) return;
                 if (mjLandPick && !mjLandPicked)
                 {
-                    if (!mjLandAsked) { mjLandAsked = true; AskLandingSite(now); }
-                    RendezvousInfo = blk.name + ": czeka na wybór miejsca lądowania w okienku";
-                    blk.t0 = now - 1; return;
+                    // 1.77: miejsce wybrane wcześniej (na starcie albo w trakcie lotu) – bez pytania; inaczej okienko
+                    string md = RssbLandingScenario.Mode;
+                    if (md != "" && RssbLandingScenario.Body == vessel.mainBody.name) { ApplyLandingChoice(); }
+                    else
+                    {
+                        if (!mjLandAsked) { mjLandAsked = true; LandingSites.Ask(vessel.mainBody, vessel, chk => { if (RssbLandingScenario.Body == vessel.mainBody.name && RssbLandingScenario.Mode != "") ApplyLandingChoice(); else { mjLandLit = true; mjLandAny = false; mjLandPicked = true; } }); }
+                        RendezvousInfo = blk.name + ": czeka na wybór miejsca lądowania w okienku";
+                        blk.t0 = now - 1; return;
+                    }
                 }
                 mjLandMod = Module(core, "MechJebModuleLandingAutopilot");
                 if (mjLandMod == null) { BlkFail("brak modułu Landing MechJeba"); return; }
@@ -706,6 +756,14 @@ namespace RSSBalancer
                 }
                 FlightLogger.Event("Program lotu: " + (key == "noStage" ? "bez odrzutu w stage'u" : "odrzut") + " „" + val + "” – " + c + " części" + (kick > 0 ? ", silniczki odrzutu: " + kick : ""));
                 if (c == 0) LastMessage += "\n" + key + ": brak części „" + val + "”.";
+                return true;
+            }
+            if (key == "askLanding")
+            {
+                // 1.77: wybór miejsca lądowania już na starcie (okienko nie wstrzymuje programu; zostaje w zapisie gry)
+                CelestialBody lb = FindBody(val.Split(new[] { "//" }, StringSplitOptions.None)[0].Trim());
+                if (lb == null) { FlightLogger.Event("Program lotu: askLanding – nie ma ciała „" + val.Trim() + "”"); return true; }
+                LandingSites.Ask(lb, vessel, null);
                 return true;
             }
             if (key == "needCrew")

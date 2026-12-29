@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -348,6 +349,17 @@ namespace RSSBalancer
 
             // ---- lądowanie
             BeginSection("Lądowanie");
+            // 1.77: miejsce lądowania misji (Księżyc / inne ciało) – wybrane na starcie albo tutaj; zmiana = przeliczenie Δv
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Lądowanie poza Ziemią: " + RssbLandingScenario.Describe());
+            if (GUILayout.Button("Zmień / sprawdź", GUILayout.Width(120f)))
+            {
+                Vessel lv = FlightGlobals.ActiveVessel;
+                CelestialBody lb = FlightGlobals.Bodies.FirstOrDefault(x => x.name == RssbLandingScenario.Body);
+                if (lb == null && lv != null) lb = lv.mainBody != FlightGlobals.GetHomeBody() ? lv.mainBody : FlightGlobals.Bodies.FirstOrDefault(x => x.referenceBody == lv.mainBody && x != lv.mainBody);
+                if (lb != null) LandingSites.Ask(lb, lv, chk => { if (chk != null) status = chk; });
+            }
+            GUILayout.EndHorizontal();
             if (run != null)
             {
                 bool day = GUILayout.Toggle(run.RequireDaylight, " Lądowanie w dzień (Słońce ≥ 10° nad lotniskiem)");
