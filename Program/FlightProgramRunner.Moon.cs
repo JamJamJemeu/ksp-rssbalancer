@@ -129,7 +129,7 @@ namespace RSSBalancer
                 string kind = mjArgs.Length > 0 ? mjArgs[0].ToLowerInvariant() : "";
                 BlkStart("mjnode", "MechJeb: " + val.Trim());
                 mjStageLimit = n.HasValue("stageLimit") ? StageSpec(n.GetValue("stageLimit"), -1) : -1; mjStageNextUT = double.NaN; blkNode = n;
-                goalAnswer = 0; goalNodes = null;
+                goalAnswer = 0; goalNodes = null; circFix = false; circWaitSoi = false;
                 mjBody = null;
                 if (kind == "transfer" || kind == "correction" || kind == "circularize")
                 {
@@ -213,6 +213,33 @@ namespace RSSBalancer
                         Orbit p = vessel.orbit;
                         while (p != null && p.referenceBody != mjBody) p = p.nextPatch;
                         if (p == null) { BlkFail("mjNode = circularize: tor nie dochodzi do " + mjBody.bodyName + " (najpierw transfer / correction)"); return; }
+                        // 1.77: perycentrum pod bezpieczną wysokością – najpierw poprawka perycentrum w strefie wpływu celu.
+                        // Lot N1 29.12: korekta 4 doby przed Księżycem dała perycentrum −70 km (mały błąd impulsu × długi lot),
+                        // program zaplanował hamowanie „w perycentrum −70 km” i LOK+LK uderzył w Księżyc.
+                        double peKm = (p.PeR - mjBody.Radius) / 1000, safeKm = StepNum(blkNode, "minPe", 20), wantKm = StepNum(blkNode, "pe", 100);
+                        if (peKm < safeKm)
+                        {
+                            if (vessel.mainBody != mjBody)
+                            {
+                                if (!circWaitSoi)
+                                {
+                                    circWaitSoi = true;
+                                    RdvLog(blk.name + ": perycentrum przy " + mjBody.bodyName + " " + peKm.ToString("F0", Inv) + " km (< " + safeKm.ToString("F0", Inv) + ") – czekam na wejście w strefę wpływu, tam poprawka do " + wantKm.ToString("F0", Inv) + " km");
+                                    if (p.StartUT > now + 120) ProgWarpTo(p.StartUT + 60);
+                                }
+                                RendezvousInfo = blk.name + ": do strefy wpływu " + mjBody.bodyName + " " + KSPUtil.PrintTimeCompact(Math.Max(0, p.StartUT - now), false) + " (potem poprawka perycentrum)";
+                                blk.t0 = now; return;
+                            }
+                            circWaitSoi = false;
+                            Type omc0 = asm.GetType("MuMech.OrbitalManeuverCalculator");
+                            double uFix = now + 60;
+                            Vector3d dvFix = (Vector3d)omc0.GetMethod("DeltaVToChangePeriapsis", new[] { typeof(Orbit), typeof(double), typeof(double) }).Invoke(null, new object[] { vessel.orbit, uFix, mjBody.Radius + wantKm * 1000 });
+                            nodes.Add(new KeyValuePair<Vector3d, double>(dvFix, uFix));
+                            circFix = true;
+                            RdvLog(blk.name + ": POPRAWKA perycentrum " + peKm.ToString("F0", Inv) + " → " + wantKm.ToString("F0", Inv) + " km, Δv " + dvFix.magnitude.ToString("F0", Inv) + " m/s (potem hamowanie)");
+                        }
+                        else
+                        {
                         double u0 = Math.Max(now, p.StartUT) + 1;
                         double obt = p.getObtAtUT(u0);
                         double tPe = p.eccentricity >= 1 ? u0 - obt : u0 + (obt <= 0 ? -obt : p.period - obt);
@@ -221,6 +248,7 @@ namespace RSSBalancer
                         Vector3d dv = (Vector3d)omc.GetMethod("DeltaVToCircularize", new[] { typeof(Orbit), typeof(double) }).Invoke(null, new object[] { p, tPe });
                         nodes.Add(new KeyValuePair<Vector3d, double>(dv, tPe));
                         RdvLog(blk.name + ": perycentrum " + ((p.PeR - mjBody.Radius) / 1000).ToString("F0", Inv) + " km za " + KSPUtil.PrintTimeCompact(tPe - now, false) + ", Δv " + dv.magnitude.ToString("F0", Inv) + " m/s");
+                        }
                     }
                     else
                     {
@@ -287,8 +315,15 @@ namespace RSSBalancer
                 info += "; dalej " + nx.referenceBody.bodyName + ", perycentrum " + ((nx.PeR - nx.referenceBody.Radius) / 1000).ToString("F0", Inv) + " km";
                 break;
             }
+            if (circFix)       // 1.77: po poprawce perycentrum – od nowa hamowanie w (już bezpiecznym) perycentrum
+            {
+                circFix = false; blk.st = 0; blk.t0 = now;
+                RdvLog(blk.name + ": poprawka perycentrum gotowa – " + info + "; teraz hamowanie");
+                return;
+            }
             BlkDone(blk.name + " – gotowe: " + info);
         }
+        bool circFix, circWaitSoi;
 
 
         /// <summary>
@@ -661,6 +696,21 @@ namespace RSSBalancer
                 }
                 FlightLogger.Event("Program lotu: " + (key == "noStage" ? "bez odrzutu w stage'u" : "odrzut") + " „" + val + "” – " + c + " części" + (kick > 0 ? ", silniczki odrzutu: " + kick : ""));
                 if (c == 0) LastMessage += "\n" + key + ": brak części „" + val + "”.";
+                return true;
+            }
+            if (key == "needCrew")
+            {
+                // 1.77: needCrew = regex – w tej części musi siedzieć kosmonauta (N1-L3 etap 2b: przejście LOK → LK spacerem,
+                // jak w prawdziwej misji, robisz sam między etapami 2a i 2b). Pusta – program się zatrzymuje z komunikatem.
+                System.Text.RegularExpressions.Regex rx = new System.Text.RegularExpressions.Regex(val.Trim(), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                int found = 0, crew = 0;
+                foreach (Part p in vessel.parts) if (p != null && p.partInfo != null && rx.IsMatch(p.partInfo.name)) { found++; crew += p.protoModuleCrew.Count; }
+                if (crew > 0) { FlightLogger.Event("Program lotu: załoga w „" + val.Trim() + "”: " + crew); return true; }
+                string m = found == 0 ? "Nie ma części „" + val.Trim() + "” w tym statku." : "W „" + val.Trim() + "” nie ma kosmonauty – najpierw przejdź do niego (EVA), potem uruchom program jeszcze raz.";
+                FlightLogger.Event("Program lotu: " + m);
+                ScreenMessages.PostScreenMessage(m, 10f, ScreenMessageStyle.UPPER_CENTER, Color.yellow);
+                LastMessage = m;
+                blkStopPending = true;
                 return true;
             }
             if (key == "hibernate")
