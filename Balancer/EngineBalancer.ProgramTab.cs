@@ -155,6 +155,48 @@ namespace RSSBalancer
 
         /// <summary>Start programu z zakładki (pliki czytane od nowa – zmiany w .cfg działają bez restartu KSP).</summary>
         private int startStep;
+        private List<string> nearbyRows = new List<string>();
+        private List<int> nearbyLvl = new List<int>();
+
+        /// <summary>1.77: do 6 najbliższych statków w zasięgu fizyki: nazwa, odległość, prędkość względna (+ oddala, − zbliża), masa,
+        /// czy blokuje warp (bliżej niż sep.safeDist), czy pomijany jako drobny odłamek (&lt; 0,5 t i &lt; 3 % masy).</summary>
+        private void DrawNearby()
+        {
+            Vessel me = FlightGlobals.ActiveVessel;
+            if (me == null) return;
+            if (Event.current.type == EventType.Layout)
+            {
+                nearbyRows.Clear(); nearbyLvl.Clear();
+                double myM = me.GetTotalMass(), safe = FlightProgramRunner.SepSafeDist;
+                var lst = new List<KeyValuePair<double, Vessel>>();
+                foreach (Vessel o in FlightGlobals.VesselsLoaded)
+                    if (o != null && o != me) lst.Add(new KeyValuePair<double, Vessel>((o.CoMD - me.CoMD).magnitude, o));
+                lst.Sort((a, b) => a.Key.CompareTo(b.Key));
+                foreach (var kv in lst.Take(6))
+                {
+                    Vessel o = kv.Value; double d = kv.Key, om = o.GetTotalMass();
+                    Vector3d away = (me.CoMD - o.CoMD).normalized;
+                    double open = Vector3d.Dot(me.obt_velocity - o.obt_velocity, away);
+                    bool small = om < 0.5 && om < 0.03 * myM;
+                    int lvl = small ? 0 : d < safe ? 2 : d < 2 * safe ? 1 : 0;
+                    nearbyRows.Add(o.vesselName + " – " + (d < 10000 ? d.ToString("F0", CultureInfo.InvariantCulture) + " m" : (d / 1000).ToString("F1", CultureInfo.InvariantCulture) + " km") +
+                                   ", " + (open >= 0 ? "oddala się " : "zbliża się ") + Math.Abs(open).ToString("F2", CultureInfo.InvariantCulture) + " m/s, " +
+                                   om.ToString(om < 10 ? "F2" : "F0", CultureInfo.InvariantCulture) + " t" +
+                                   (small ? " (drobny – pomijany)" : d < safe ? " – BLOKUJE warp / odejście (< " + safe.ToString("F0", CultureInfo.InvariantCulture) + " m)" : ""));
+                    nearbyLvl.Add(lvl);
+                }
+            }
+            BeginSection("Obiekty w pobliżu");
+            if (nearbyRows.Count == 0) GUILayout.Label("Brak innych statków w zasięgu fizyki.");
+            for (int i = 0; i < nearbyRows.Count; i++)
+            {
+                Color oc = GUI.color;
+                GUI.color = nearbyLvl[i] == 2 ? Color.red : nearbyLvl[i] == 1 ? Color.yellow : oc;
+                GUILayout.Label(nearbyRows[i]);
+                GUI.color = oc;
+            }
+            EndSection();
+        }
         static readonly double[] OffsetSteps = { 0, 50, 100, 200, 300, 500, 1000, 2000, 5000 };
         static readonly string[] OffsetDirs = { "auto", "N", "E", "S", "W" };
         private void StartSelectedProgram() { StartSelectedProgram(0); }
@@ -410,6 +452,9 @@ namespace RSSBalancer
                 GUILayout.Label(Airports.LastScan + ". „?” przy kursie – kierunek pasa przybliżony (lepiej dopisać pas do Lotniska.cfg).");
             }
             EndSection();
+
+            // ---- 1.77: obiekty w pobliżu – co zatrzymuje warp / odejście (odrzucone stopnie, osłony, inne statki)
+            DrawNearby();
 
             // ---- stan programu
             if (run == null) return;
