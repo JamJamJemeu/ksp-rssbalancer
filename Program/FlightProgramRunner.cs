@@ -157,7 +157,7 @@ namespace RSSBalancer
             HudText(new Rect(x, y + 50, w, hudSmall.CalcHeight(new GUIContent(small), w) + 4), small, hudSmall, hudShadowSmall, Color.white);
         }
 
-        private void OnDestroy() { GameEvents.onVesselCreate.Remove(OnVesselCreated); if (Instance == this) Instance = null; EndSeparation(); InputLockManager.RemoveControlLock(RelLockId); ReleaseAttitude(); if (steerVessel != null) steerVessel.OnFlyByWire -= SteerFbw; }
+        private void OnDestroy() { GameEvents.onVesselCreate.Remove(OnVesselCreated); if (Instance == this) Instance = null; EndSeparation(); InputLockManager.RemoveControlLock(RelLockId); ReleaseAttitude(); if (steerVessel != null) steerVessel.OnFlyByWire -= SteerFbw; RollDampRelease(); }
 
         public bool Active { get { return Running != null && Current >= 0 && Current < Running.steps.Count; } }
 
@@ -393,6 +393,7 @@ namespace RSSBalancer
             if (patternOn && vessel != null && vessel == FlightGlobals.ActiveVessel) Pattern();
             if (approachOn && vessel != null && vessel == FlightGlobals.ActiveVessel && !Active) Approach();
             AbortTick();                     // 1.77: przerwanie lądowania – także bez programu
+            RollDampTick();                  // 1.78.3: wygaszanie obrotu wokół osi przy lądowaniu MechJebem
             if (!Active) { splitNew.Clear(); return; }
             if (vessel != null && vessel == FlightGlobals.ActiveVessel) FollowCommandPart();
             if (adoptTo != null && FlightGlobals.ActiveVessel == adoptTo) { vessel = adoptTo; adoptTo = null; FlightLogger.Event("Program lotu: dalej na „" + vessel.vesselName + "”"); }
