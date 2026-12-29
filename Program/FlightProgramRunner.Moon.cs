@@ -749,10 +749,24 @@ namespace RSSBalancer
                     if (p == null || p.partInfo == null || !rx.IsMatch(p.partInfo.name)) continue;
                     List<ModuleDecouplerBase> ds = p.FindModulesImplementing<ModuleDecouplerBase>();
                     if (ds.Count == 0) continue;
-                    if (key == "noStage") { foreach (ModuleDecouplerBase d in ds) d.staged = false; c++; continue; }
+                    if (key == "noStage")
+                    {
+                        foreach (ModuleDecouplerBase d in ds) d.staged = false;
+                        // 1.77: silniczki odrzutu tych części są w tym samym stage'u – zapalały się przy odrzucie Bloku G i wypalały
+                        // na rakiecie (lot 29.12: 3× „N1 Block D Shroud Top” w T+7173 s). Paliwo stałe wyjęte, wraca przy jettison.
+                        foreach (PartResource r in p.Resources) if (r.resourceName == "SolidFuel" && r.amount > 0) { r.amount = 0; r.flowState = false; }
+                        c++; continue;
+                    }
                     EngineGroups.Decouple(p); c++;
                     foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
-                        if (!e.EngineIgnited && e.propellants != null && e.propellants.Exists(pr => pr.name == "SolidFuel")) { e.Activate(); kick++; }
+                        if (e.propellants != null && e.propellants.Exists(pr => pr.name == "SolidFuel"))
+                        {
+                            // 1.77: zgaszony / wypalony (stage) – zatankowanie i ponowny zapłon dopiero po odłączeniu
+                            if (e.EngineIgnited) e.Shutdown();
+                            e.flameout = false;
+                            foreach (PartResource r in p.Resources) if (r.resourceName == "SolidFuel") { r.flowState = true; r.amount = r.maxAmount; }
+                            e.Activate(); kick++;
+                        }
                 }
                 FlightLogger.Event("Program lotu: " + (key == "noStage" ? "bez odrzutu w stage'u" : "odrzut") + " „" + val + "” – " + c + " części" + (kick > 0 ? ", silniczki odrzutu: " + kick : ""));
                 if (c == 0) LastMessage += "\n" + key + ": brak części „" + val + "”.";
