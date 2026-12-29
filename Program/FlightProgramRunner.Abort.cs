@@ -138,7 +138,7 @@ namespace RSSBalancer
                         bool ok = DropSides(out fL, out mL, out fD, out dEng);
                         foreach (ModuleEngines e in AbortEngines(AbortBackupRx)) fL += e.maxThrust;   // z zapasowym (oba silniki po odrzucie)
                         double gS = b.gravParameter / (b.Radius * b.Radius), aL = ok ? fL / mL - gS : 0, vs0 = vessel.verticalSpeed, agl0 = Agl();
-                        bool dry = now > abortT0 + 2 && TotalThrust(vessel) < 0.01;
+                        bool dry = now > abortT0 + 2 && dEng.Count > 0 && dEng.All(e => e.flameout || EngineOutOfFuel(e));   // 1.78.2: tylko naprawdę pusty
                         bool canLk = vs0 > 0 || aL > 0 && vs0 * vs0 <= 2 * aL * 0.85 * Math.Max(0, agl0 - 200);
                         if (!ok || dry || canLk)
                         {

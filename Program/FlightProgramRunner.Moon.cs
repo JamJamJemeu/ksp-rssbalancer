@@ -491,7 +491,7 @@ namespace RSSBalancer
             // przyspieszenie netto = 0,75 przyspieszenia LK: profil MechJeba jest wtedy taki, że LK zawsze go dokończy
             // (symulacja 1D: odrzut na 3 km przy 65–89 m/s, przyziemienie 1,5 m/s dla 15/17/20 kN).
             // Albo gdy stopniowi hamującemu skończy się paliwo (przepustnica jest, ciągu nie ma) – N1M: Blok Sr na styk.
-            bool dry = vessel.ctrlState.mainThrottle > 0.1f && TotalThrust(vessel) < 0.01 && now > mjExecSince + 5;
+            bool dry = BrakeStageDry(now);
             bool feasible = false;
             if (!double.IsNaN(mjDropAgl) && double.IsNaN(mjDropUT))
             {
@@ -557,6 +557,42 @@ namespace RSSBalancer
         /// <summary>Czynność na częściach pasujących do regex: decouple (odłączacze), ignite (zapłon silników), chute (spadochrony).</summary>
         bool mjCapLogged; double mjFeasLogUT = double.NaN;
         double mjSpinNudgeUT = double.NegativeInfinity;
+        double mjDrySince = double.NaN;
+
+        /// <summary>1.78.2: stopień hamujący naprawdę bez paliwa – WSZYSTKIE jego silniki zgasły (flameout) albo nie mają już
+        /// paliwa, nieprzerwanie ≥ 1 s. Wcześniej „przepustnica > 0,1, ciąg 0” – lot LK 29.12 04:17: na starcie hamowania
+        /// (MechJeb DecelerationBurn) silniki Bloku D przez ułamek sekundy nie dawały ciągu i Blok D z ~6 t paliwa
+        /// odpadł na 88 km. Bez danych o stopniu – stary warunek, ale przez ≥ 3 s.</summary>
+        bool BrakeStageDry(double now)
+        {
+            double fL, mL, fD; List<ModuleEngines> dEng;
+            bool cond; double need;
+            if (DropSides(out fL, out mL, out fD, out dEng) && dEng.Count > 0)
+            {
+                need = 1;
+                cond = vessel.ctrlState.mainThrottle > 0.1f && dEng.All(e => e.flameout || EngineOutOfFuel(e));
+            }
+            else
+            {
+                need = 3;
+                cond = vessel.ctrlState.mainThrottle > 0.1f && TotalThrust(vessel) < 0.01 && now > mjExecSince + 5;
+            }
+            if (!cond) { mjDrySince = double.NaN; return false; }
+            if (double.IsNaN(mjDrySince)) mjDrySince = now;
+            return now - mjDrySince >= need;
+        }
+
+        static bool EngineOutOfFuel(ModuleEngines e)
+        {
+            if (e.propellants == null || e.propellants.Count == 0) return false;
+            foreach (Propellant pr in e.propellants)
+            {
+                if (pr.ignoreForIsp || pr.resourceDef == null) continue;
+                double amt, max; e.part.GetConnectedResourceTotals(pr.id, pr.GetFlowMode(), out amt, out max, true);
+                if (amt <= 1e-4) return true;
+            }
+            return false;
+        }
 
         /// <summary>MechJeb Landing czeka na punkt zejścia (krok DeorbitBurn/LowDeorbitBurn, impuls jeszcze nie wyzwolony).</summary>
         bool MjLandWaiting()
