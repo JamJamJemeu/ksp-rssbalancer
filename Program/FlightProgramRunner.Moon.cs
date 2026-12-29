@@ -34,7 +34,7 @@ namespace RSSBalancer
         double mjDropSpeed = 80, mjDropMinAgl = 1000;
         double mjLwAscent, mjLwDownrange, mjLwPark, mjLwUT1; Vector3d mjLwR1;
         double mjExecSince = double.NaN, mjStageNextUT = double.NaN, mjDropAgl = double.NaN, mjDropUT = double.NaN, mjTouch = 1.5;
-        bool mjLandAny, mjLandLit; double mjLandLat, mjLandLon, mjLitMin = 5, mjLitMax = 20;
+        bool mjLandAny, mjLandLit, mjLandPick, mjLandPicked, mjLandAsked; double mjLandLat, mjLandLon, mjLitMin = 5, mjLitMax = 20;
         CelestialBody mjBody;
         string[] mjArgs = new string[0];
         ConfigNode blkNode;
@@ -157,10 +157,14 @@ namespace RSSBalancer
             {
                 string[] w = val.Trim().Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
                 BlkStart("mjland", "lądowanie MechJeb (" + val.Trim() + ")");
+                // 1.77: „pick” – okienko z wyborem miejsca (znaczniki/waypointy, statki i bazy na powierzchni, miejsce w świetle, pod torem)
+                mjLandPick = w.Length > 0 && (w[0].ToLowerInvariant() == "pick" || w[0].ToLowerInvariant() == "wybierz");
+                mjLandPicked = false; mjLandAsked = false;
+                if (mjLandPick) { mjLitMin = w.Length > 1 ? Num(w[1], 5) : 5; mjLitMax = w.Length > 2 ? Num(w[2], 20) : 20; }
                 mjLandLit = w.Length > 0 && w[0].ToLowerInvariant() == "lit";
                 if (mjLandLit) { mjLitMin = w.Length > 1 ? Num(w[1], 5) : 5; mjLitMax = w.Length > 2 ? Num(w[2], 20) : 20; }
-                mjLandAny = !mjLandLit && w.Length < 2;
-                if (!mjLandAny && !mjLandLit)
+                mjLandAny = !mjLandLit && !mjLandPick && w.Length < 2;
+                if (!mjLandAny && !mjLandLit && !mjLandPick)
                 {
                     mjLandLat = Num(w[0], double.NaN); mjLandLon = Num(w[1], double.NaN);
                     if (double.IsNaN(mjLandLat) || double.IsNaN(mjLandLon)) { BlkFail("mjLand: podaj „any” albo szerokość i długość"); return true; }
@@ -369,6 +373,12 @@ namespace RSSBalancer
             if (blk.st == 0)
             {
                 if (now < blk.t0 + 1.0) return;
+                if (mjLandPick && !mjLandPicked)
+                {
+                    if (!mjLandAsked) { mjLandAsked = true; AskLandingSite(now); }
+                    RendezvousInfo = blk.name + ": czeka na wybór miejsca lądowania w okienku";
+                    blk.t0 = now - 1; return;
+                }
                 mjLandMod = Module(core, "MechJebModuleLandingAutopilot");
                 if (mjLandMod == null) { BlkFail("brak modułu Landing MechJeba"); return; }
                 string err;
