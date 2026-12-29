@@ -21,7 +21,7 @@ namespace RSSBalancer
         private GUIStyle sWin, sPlate, sCap, sDrum, sUnit, sAmber, sLamp, sBtn, sBig;
         private bool styled;
         private float coverOpenUntil = -1f;
-        private static Texture2D red, redOn, stripes, bezel, btnRed, btnRedOn, btnGreen, coverTex, hinge;
+        private static Texture2D red, redOn, stripes, bezel, btnRed, btnRedOn, btnGreen, coverTex, coverUnder, hinge, seal;
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         private static bool Ru { get { return BalancerSettings.TelemetryRussian; } }
         private static string L(string ru, string pl) { return Ru ? ru : pl; }
@@ -91,15 +91,11 @@ namespace RSSBalancer
             btnRed = Disc(128, mushroom(new Color(0.62f, 0.06f, 0.04f), new Color(0.30f, 0.02f, 0.01f)));
             btnRedOn = Disc(128, mushroom(new Color(1.00f, 0.22f, 0.12f), new Color(0.65f, 0.08f, 0.04f)));
             btnGreen = Disc(128, mushroom(new Color(0.20f, 0.62f, 0.22f), new Color(0.06f, 0.28f, 0.08f)));
-            // osłona: okrągła, żółto-czarne pasy, ciemny obrzeże
-            coverTex = Disc(128, (r, x, y) =>
-            {
-                Color c = (Mathf.FloorToInt((x + y + 4f) * 4.2f) % 2 == 0) ? new Color(0.92f, 0.74f, 0.10f) : new Color(0.09f, 0.09f, 0.08f);
-                float sh = 0.85f + 0.25f * (-x - y) * 0.5f;
-                c *= sh;
-                if (r > 0.92f) c = new Color(0.20f, 0.20f, 0.19f) * (0.8f + 0.3f * (-y));
-                c.a = 1f; return c;
-            });
+            // osłona jak w radzieckich kabinach (колпачок): czerwona blaszana klapka – prostokąt zaokrąglony u dołu,
+            // z wytłoczonym obrzeżem, na zawiasie u góry; zamknięta zaplombowana drutem (контровка + пломба)
+            coverTex = Tongue(96, 124, new Color(0.70f, 0.07f, 0.05f), false);
+            coverUnder = Tongue(96, 124, new Color(0.40f, 0.03f, 0.02f), true);      // spód podniesionej klapki
+            seal = Disc(32, (r, x, y) => { Color c = new Color(0.62f, 0.62f, 0.60f) * (0.8f + 0.3f * (-x - y) * 0.5f); if (r > 0.85f) c *= 0.6f; c.a = 1f; return c; });
             hinge = Solid(new Color(0.55f, 0.56f, 0.56f), new Color(0.25f, 0.25f, 0.25f));
         }
 
@@ -113,6 +109,31 @@ namespace RSSBalancer
                 float r = Mathf.Sqrt(x * x + y * y);
                 Color c = r <= 1f ? f(r, x, -y) : Color.clear;
                 c.a *= Mathf.Clamp01((1f - r) * n * 0.5f);
+                t.SetPixel(i, j, c);
+            }
+            t.Apply(); t.wrapMode = TextureWrapMode.Clamp; return t;
+        }
+
+        /// <summary>Klapka osłony: prostokąt z półokrągłym dołem, wytłoczone obrzeże, światło z lewej góry.</summary>
+        private static Texture2D Tongue(int w, int h, Color paint, bool under)
+        {
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            float R = w / 2f;
+            for (int j = 0; j < h; j++) for (int i = 0; i < w; i++)
+            {
+                float px = i + 0.5f, py = h - (j + 0.5f);              // py od góry
+                // odległość od brzegu kształtu (dodatnia w środku)
+                float dEdge;
+                if (py < h - R) dEdge = Mathf.Min(Mathf.Min(px, w - px), py);
+                else { float dx = px - R, dy = py - (h - R); dEdge = Mathf.Min(R - Mathf.Sqrt(dx * dx + dy * dy), Mathf.Min(px, w - px)); }
+                if (dEdge <= -1f) { t.SetPixel(i, j, Color.clear); continue; }
+                float nx = px / w * 2f - 1f, ny = py / h * 2f - 1f;
+                Color c = paint * (0.82f + 0.28f * (-nx - ny) * 0.5f);
+                if (dEdge < 3f) c *= 0.55f;                                   // ciemny brzeg blachy
+                else if (dEdge < 6f) c = Color.Lerp(c, Color.white, under ? 0.05f : 0.22f);   // wytłoczenie
+                else if (dEdge < 8f) c *= 0.75f;
+                if (!under && py > h * 0.30f && py < h * 0.36f && px > w * 0.2f && px < w * 0.8f) c *= 0.8f;   // przetłoczenie poprzeczne
+                c.a = Mathf.Clamp01(dEdge + 1f);
                 t.SetPixel(i, j, c);
             }
             t.Apply(); t.wrapMode = TextureWrapMode.Clamp; return t;
@@ -169,8 +190,9 @@ namespace RSSBalancer
             {
                 GUI.DrawTexture(knob, done ? btnGreen : (blink ? btnRedOn : btnRed));
                 // osłona podniesiona (widok z boku – spłaszczona elipsa nad oprawą) + zawias
-                GUI.DrawTexture(new Rect(cx - D / 2f, bez.y - 30f, D, 26f), coverTex);
-                GUI.DrawTexture(new Rect(cx - 22f, bez.y - 6f, 44f, 8f), hinge);
+                // klapka podniesiona: widać jej spód, skrócony perspektywicznie nad zawiasem
+                GUI.DrawTexture(new Rect(cx - 46f, bez.y - 40f, 92f, 32f), coverUnder);
+                GUI.DrawTexture(new Rect(cx - 34f, bez.y - 12f, 68f, 9f), hinge);
                 GUI.DrawTexture(plateR, SovietSkin.Plate);
                 if (active) GUI.Label(plateR, L("АВАРИЙНЫЙ ВЗЛЁТ — ВЫПОЛНЯЕТСЯ", "AWARYJNY START – W TOKU"), plateTxt);
                 else
@@ -182,8 +204,12 @@ namespace RSSBalancer
             else if (!open)
             {
                 GUI.DrawTexture(knob, btnRed);
-                GUI.DrawTexture(new Rect(cx - D * 0.47f, cy - D * 0.47f, D * 0.94f, D * 0.94f), coverTex);   // osłona zamknięta
-                GUI.DrawTexture(new Rect(cx - 22f, bez.y - 2f, 44f, 8f), hinge);
+                // klapka zamknięta: zawias nad oprawą, klapka przykrywa przycisk; drut z plombą do panelu
+                Rect flap = new Rect(cx - 46f, bez.y - 6f, 92f, D * 0.98f);
+                GUI.DrawTexture(flap, coverTex);
+                GUI.DrawTexture(new Rect(cx - 34f, bez.y - 12f, 68f, 9f), hinge);
+                Draw.Line(new Vector2(cx + 28f, flap.yMax - 16f), new Vector2(bez.xMax + 14f, flap.yMax + 2f), new Color(0.75f, 0.75f, 0.72f), 1.5f);
+                GUI.DrawTexture(new Rect(bez.xMax + 8f, flap.yMax - 4f, 12f, 12f), seal);
                 GUI.DrawTexture(plateR, SovietSkin.Plate);
                 GUI.Label(plateR, L("ОТКРЫТЬ КРЫШКУ  ·  АВАРИЙНЫЙ ВЗЛЁТ", "PODNIEŚ OSŁONĘ  ·  AWARYJNY START"), plateTxt);
                 if (GUI.Button(bez, "", GUIStyle.none)) coverOpenUntil = Time.realtimeSinceStartup + 5f;
@@ -191,8 +217,9 @@ namespace RSSBalancer
             else
             {
                 GUI.DrawTexture(knob, blink ? btnRedOn : btnRed);
-                GUI.DrawTexture(new Rect(cx - D / 2f, bez.y - 30f, D, 26f), coverTex);
-                GUI.DrawTexture(new Rect(cx - 22f, bez.y - 6f, 44f, 8f), hinge);
+                // klapka podniesiona: widać jej spód, skrócony perspektywicznie nad zawiasem
+                GUI.DrawTexture(new Rect(cx - 46f, bez.y - 40f, 92f, 32f), coverUnder);
+                GUI.DrawTexture(new Rect(cx - 34f, bez.y - 12f, 68f, 9f), hinge);
                 GUI.DrawTexture(plateR, SovietSkin.Plate);
                 GUI.Label(plateR, L("АВАРИЙНЫЙ ВЗЛЁТ", "AWARYJNY START") + "  (" + Mathf.CeilToInt(coverOpenUntil - Time.realtimeSinceStartup) + " s)", plateTxt);
                 if (GUI.Button(knob, "", GUIStyle.none)) { coverOpenUntil = -1f; run.StartAbort(); }
