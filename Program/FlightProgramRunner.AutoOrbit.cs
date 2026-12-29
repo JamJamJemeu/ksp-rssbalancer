@@ -156,6 +156,19 @@ namespace RSSBalancer
                 new[] { "CoastStageFlag", "False" }, new[] { "UnguidedStagesFlag", "False" }, new[] { "SkipCircularization", "False" },
                 new[] { "PitchStartVelocity", pitchStart.ToString("F0", Inv) }, new[] { "PitchRate", Tun.S("ao.pitchRate") },
                 new[] { "Autostage", "True" }, new[] { "ForceRoll", "True" }, new[] { "VerticalRoll", "0" }, new[] { "TurnRoll", "0" } };
+            // 1.78.5: start z ciała bez atmosfery – ostatni stopień z wolnym czasem pracy (PVG może wyłączyć silnik na orbicie).
+            // Z OptimizeStage < 0 PVG zakłada spalenie do końca i „marnuje” nadmiar Δv stromym torem: LK 29.12 05:10 – apocentrum
+            // chwilowo 219 km, paliwo skończyło się przy −8 × 62 km (zużył ~2370 m/s na orbitę za ~1800).
+            if (!b.atmosphere)
+            {
+                int opt = aoLastStage;
+                if (vdv != null) { int lo = int.MaxValue; foreach (StageDv si in vdv) if (si != null && si.deltaVinVac > 50 && si.stage >= aoLastStage && si.stage < lo) lo = si.stage; if (lo != int.MaxValue) opt = lo; }
+                var al = new List<string[]>(asc);
+                al.RemoveAll(kv => kv[0] == "OptimizeStageFlag");
+                al.Add(new[] { "OptimizeStageFlag", "True" }); al.Add(new[] { "OptimizeStageInternal", opt.ToString(Inv) });
+                asc = al.ToArray();
+                rep.Add("Ciało bez atmosfery: PVG z wolnym czasem pracy stopnia " + opt + " (wyłączy silnik na orbicie, bez marnowania Δv)");
+            }
             string[][] thr = { new[] { "LimitAcceleration", "True" }, new[] { "MaxAcceleration", Tun.S("ao.maxAccel") } };
             string[][] stg = { new[] { "AutostageLimit", aoLastStage.ToString(Inv) } };
             int bad = 0;

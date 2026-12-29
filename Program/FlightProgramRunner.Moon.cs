@@ -557,6 +557,36 @@ namespace RSSBalancer
         /// <summary>Czynność na częściach pasujących do regex: decouple (odłączacze), ignite (zapłon silników), chute (spadochrony).</summary>
         bool mjCapLogged; double mjFeasLogUT = double.NaN;
         double mjSpinNudgeUT = double.NegativeInfinity;
+
+        /// <summary>Δv [m/s] statku bez części pasujących do regex: Isp·g0·ln(m0 / (m0 − paliwo)); paliwo = zasoby, które spalają
+        /// silniki z pozostałych części (bez RCS i stałego paliwa), Isp próżniowe ważone ciągiem.</summary>
+        double DvWithout(string regex)
+        {
+            var rx = new System.Text.RegularExpressions.Regex(regex, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            double m0 = 0, fuel = 0, thr = 0, thrIsp = 0;
+            var props = new HashSet<int>();
+            foreach (Part p in vessel.parts)
+            {
+                if (p == null || p.partInfo == null || rx.IsMatch(p.partInfo.name)) continue;
+                foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
+                {
+                    if (e.propellants == null || e.propellants.Exists(pr => pr.name == "SolidFuel")) continue;
+                    double isp = e.atmosphereCurve != null ? e.atmosphereCurve.Evaluate(0f) : 0;
+                    if (isp <= 0 || e.maxThrust <= 0) continue;
+                    thr += e.maxThrust; thrIsp += e.maxThrust / isp;
+                    foreach (Propellant pr in e.propellants) if (!pr.ignoreForIsp) props.Add(pr.id);
+                }
+            }
+            foreach (Part p in vessel.parts)
+            {
+                if (p == null || p.partInfo == null || rx.IsMatch(p.partInfo.name)) continue;
+                m0 += p.mass + p.GetResourceMass();
+                foreach (PartResource r in p.Resources) if (props.Contains(r.info.id)) fuel += r.amount * r.info.density;
+            }
+            if (thr <= 0 || m0 <= fuel || fuel <= 0) return 0;
+            double ispAvg = thr / thrIsp;
+            return ispAvg * 9.80665 * Math.Log(m0 / (m0 - fuel));
+        }
         double mjDrySince = double.NaN;
 
         /// <summary>1.78.2: stopień hamujący naprawdę bez paliwa – WSZYSTKIE jego silniki zgasły (flameout) albo nie mają już
@@ -935,7 +965,11 @@ namespace RSSBalancer
                 // 1.78.4: „minDv = <m/s>” – przed nieodwracalnym krokiem (odrzut nóg LK) sprawdź Δv statku (stock, próżnia).
                 // Lot LK 29.12 04:29: po lądowaniu z ~1070 m/s program odrzucił nogi i włączył MechJeba – PVG „Target unreachable”,
                 // LK został na Księżycu bez nóg. Za mało – stop z komunikatem, nic nie zostaje odrzucone.
-                double needDv = Num(val, 0), have; StockDeltaV.TotalVacFrom(0, out have);
+                // „minDv = 1800 ^regex” – Δv liczone bez części pasujących do regex (zostają przy odrzucie, np. nogi LK z resztką paliwa):
+                // masa bez nich, paliwo silników tylko z pozostałych części, Isp ważone ciągiem (1.78.5 – lot 29.12 05:10: nogi zabrały 1,3 t).
+                string[] mw = val.Trim().Split(new[] { ' ', '\t' }, 2, StringSplitOptions.RemoveEmptyEntries);
+                double needDv = Num(mw.Length > 0 ? mw[0] : val, 0), have;
+                if (mw.Length > 1) have = DvWithout(mw[1].Trim()); else StockDeltaV.TotalVacFrom(0, out have);
                 if (have <= 0 || have >= needDv) { FlightLogger.Event("Program lotu: Δv " + have.ToString("F0", Inv) + " m/s (potrzeba " + needDv.ToString("F0", Inv) + ") – OK"); return true; }
                 string m = "Za mało Δv na ten etap: statek ma " + have.ToString("F0", Inv) + " m/s, potrzeba ok. " + needDv.ToString("F0", Inv) + " m/s – program zatrzymany, nic nie odrzucam.";
                 FlightLogger.Event("Program lotu: " + m);
