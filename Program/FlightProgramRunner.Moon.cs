@@ -169,7 +169,7 @@ namespace RSSBalancer
                     mjLandLat = Num(w[0], double.NaN); mjLandLon = Num(w[1], double.NaN);
                     if (double.IsNaN(mjLandLat) || double.IsNaN(mjLandLon)) { BlkFail("mjLand: podaj „any” albo szerokość i długość"); return true; }
                 }
-                mjDropAgl = StepNum(n, "dropAgl", double.NaN); mjDropUT = double.NaN;
+                mjDropAgl = StepNum(n, "dropAgl", double.NaN); mjDropUT = double.NaN; mjCapLogged = false; mjFeasLogUT = double.NaN;
                 mjDropSpeed = StepNum(n, "dropSpeed", 80); mjDropMinAgl = StepNum(n, "dropMinAgl", 1000);
                 mjDropPart = (n.GetValue("dropPart") ?? "").Trim(); mjDropIgnite = (n.GetValue("dropIgnite") ?? "").Trim();
                 if (mjDropPart.Length == 0) mjDropAgl = double.NaN;
@@ -473,10 +473,37 @@ namespace RSSBalancer
             }
             double agl = Agl();
             RendezvousInfo = blk.name + ": " + agl.ToString("F0", Inv) + " m nad gruntem, " + vessel.srfSpeed.ToString("F0", Inv) + " m/s";
-            // odrzut: poniżej dropAgl, gdy stopień wyhamował do dropSpeed – albo najpóźniej na dropMinAgl (LK z RD-858 hamuje ~4 m/s²)
-            // 1.72.4: albo wcześniej, gdy stopniowi hamującemu skończy się paliwo (przepustnica jest, ciągu nie ma) – N1M: Blok Sr na styk
+            // 1.77: odrzut tylko wtedy, gdy lądownik na własnym silniku zdąży wyhamować: v² ≤ 2·a·0,85·(wys − 300 m),
+            // a = ciąg silników lądownika / jego masa − g. Wcześniej „< 80 m/s poniżej 3 km albo najpóźniej na 1 km” – offline (N1, LK
+            // 5,6 t, RD-858 17–20 kN, netto ~1,4–2 m/s²): MechJeb schodzi profilem liczonym z dużego ciągu Bloku D, przy 1 km ma ~90 m/s,
+            // a LK potrzebuje do wyhamowania ~2,3 km – rozbicie. Dlatego ciąg stopnia hamującego jest ograniczony tak, żeby jego
+            // przyspieszenie netto = 0,75 przyspieszenia LK: profil MechJeba jest wtedy taki, że LK zawsze go dokończy
+            // (symulacja 1D: odrzut na 3 km przy 65–89 m/s, przyziemienie 1,5 m/s dla 15/17/20 kN).
+            // Albo gdy stopniowi hamującemu skończy się paliwo (przepustnica jest, ciągu nie ma) – N1M: Blok Sr na styk.
             bool dry = vessel.ctrlState.mainThrottle > 0.1f && TotalThrust(vessel) < 0.01 && now > mjExecSince + 5;
-            if (!double.IsNaN(mjDropAgl) && !vessel.Landed && (agl < mjDropAgl && vessel.srfSpeed < mjDropSpeed || agl < mjDropMinAgl || dry || !double.IsNaN(mjDropUT)))
+            bool feasible = false;
+            if (!double.IsNaN(mjDropAgl) && double.IsNaN(mjDropUT))
+            {
+                double fL, mL, fD; List<ModuleEngines> dEng;
+                if (DropSides(out fL, out mL, out fD, out dEng))
+                {
+                    double gS = vessel.mainBody.gravParameter / (vessel.mainBody.Radius * vessel.mainBody.Radius);
+                    double aL = fL / mL - gS, m = vessel.GetTotalMass();
+                    if (aL > 0.2 && fD > 0)
+                    {
+                        float pct = (float)Math.Max(5, Math.Min(100, (aL * 0.75 + gS) * m / fD * 100));
+                        foreach (ModuleEngines e in dEng) e.thrustPercentage = pct;
+                        if (!mjCapLogged) { mjCapLogged = true; RdvLog(blk.name + ": stopień hamujący ograniczony do " + pct.ToString("F0", Inv) + " % ciągu – lądownik po odrzucie: " + (fL).ToString("F1", Inv) + " kN / " + mL.ToString("F2", Inv) + " t, netto " + aL.ToString("F2", Inv) + " m/s²"); }
+                        double v = vessel.srfSpeed;
+                        feasible = agl < mjDropAgl && v * v <= 2 * aL * 0.85 * (agl - 300);
+                        if (agl < mjDropAgl && !feasible && (double.IsNaN(mjFeasLogUT) || now > mjFeasLogUT + 10))
+                        { mjFeasLogUT = now; RdvLog(blk.name + ": " + agl.ToString("F0", Inv) + " m, " + v.ToString("F0", Inv) + " m/s – za szybko na odrzut (LK wyhamuje do " + Math.Sqrt(Math.Max(0, 2 * aL * 0.85 * (agl - 300))).ToString("F0", Inv) + " m/s), Blok D hamuje dalej"); }
+                    }
+                    else feasible = agl < mjDropAgl && vessel.srfSpeed < mjDropSpeed;      // bez danych – stare kryterium
+                }
+                else feasible = agl < mjDropAgl && vessel.srfSpeed < mjDropSpeed;
+            }
+            if (!double.IsNaN(mjDropAgl) && !vessel.Landed && (feasible || dry || !double.IsNaN(mjDropUT)))
             {
                 if (double.IsNaN(mjDropUT))
                 {
@@ -517,6 +544,37 @@ namespace RSSBalancer
         }
 
         /// <summary>Czynność na częściach pasujących do regex: decouple (odłączacze), ignite (zapłon silników), chute (spadochrony).</summary>
+        bool mjCapLogged; double mjFeasLogUT = double.NaN;
+
+        /// <summary>1.77: podział statku na odłączniku mjDropPart: strona z silnikami mjDropIgnite (lądownik) – ich ciąg [kN] i masa [t];
+        /// druga strona (stopień hamujący) – ciąg jej silników i lista tych silników.</summary>
+        bool DropSides(out double fL, out double mL, out double fD, out List<ModuleEngines> dEng)
+        {
+            fL = 0; mL = 0; fD = 0; dEng = new List<ModuleEngines>();
+            if (string.IsNullOrEmpty(mjDropPart)) return false;
+            var rxD = new System.Text.RegularExpressions.Regex(mjDropPart, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            string ig = mjDropIgnite; int at = ig.IndexOf(" @", StringComparison.Ordinal); if (at >= 0) ig = ig.Substring(0, at);
+            var rxI = ig.Length > 0 ? new System.Text.RegularExpressions.Regex(ig.Trim(), System.Text.RegularExpressions.RegexOptions.IgnoreCase) : null;
+            Part dp = vessel.parts.FirstOrDefault(p => p != null && p.partInfo != null && rxD.IsMatch(p.partInfo.name));
+            if (dp == null || rxI == null) return false;
+            var sub = new HashSet<Part>(); var st = new Stack<Part>(); st.Push(dp);
+            while (st.Count > 0) { Part q = st.Pop(); if (!sub.Add(q)) continue; foreach (Part c in q.children) st.Push(c); }
+            bool landerInSub = sub.Any(p => p.partInfo != null && rxI.IsMatch(p.partInfo.name) && p != dp);
+            foreach (Part p in vessel.parts)
+            {
+                if (p == null || p == dp) continue;
+                bool lander = sub.Contains(p) == landerInSub;
+                if (lander) mL += p.mass + p.GetResourceMass();
+                foreach (ModuleEngines e in p.FindModulesImplementing<ModuleEngines>())
+                {
+                    if (e.propellants != null && e.propellants.Exists(pr => pr.name == "SolidFuel")) continue;
+                    if (lander) { if (rxI.IsMatch(p.partInfo.name)) fL += e.maxThrust; }
+                    else { fD += e.maxThrust; dEng.Add(e); }
+                }
+            }
+            return mL > 0 && fL > 0;
+        }
+
         int PartsAct(string regex, string what)
         {
             // 1.72.4: „regex @Id1,Id2” – tylko silniki o tych engineID (np. LEK_PS: główny i sterujące, bez dociskowych)
