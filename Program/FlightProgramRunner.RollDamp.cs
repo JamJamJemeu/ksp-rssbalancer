@@ -9,7 +9,9 @@ namespace RSSBalancer
     /// przypadkowo względem stoku. Program dokłada tylko ster przechylenia przeciwny do obrotu (pochylenie i kurs zostają MechJebowi;
     /// nasz OnFlyByWire jest dopisany po MechJebie, więc nadpisuje jego zerowy roll).
     /// Znak sterowania nie jest pewny bez gry (osie Unity / KSP) – samosprawdzenie: jeśli przy sterowaniu obrót w ciągu 1,5 s
-    /// rośnie, znak się odwraca (wpis w dzienniku). Strefa martwa 0,1°/s, ster ≤ 0,4.</summary>
+    /// rośnie, znak się odwraca (wpis w dzienniku). Strefa martwa 0,1°/s, ster do pełnego wychylenia (wzmocnienie 20 na rad/s).
+    /// Lot LK 29.12 04:24: po odrzucie Bloku D RD-858 z silniczkami sterującymi (wychylenie przy stałym sterze pochylenia
+    /// MechJeba −0,2…−0,5) dawał stały moment wokół osi: obrót rósł ~0,5–1°/s co sekundę, do ponad 200°/s przy 34 km.</summary>
     public partial class FlightProgramRunner
     {
         Vessel rdVessel;
@@ -58,7 +60,7 @@ namespace RSSBalancer
             if (!RollDampWanted) { rdOn = false; return; }
             float wy = vessel.angularVelocity.y;                 // rad/s wokół osi podłużnej (oś Y części sterującej)
             if (Math.Abs(wy) < 0.0017f) { rdOn = false; RollDampInfo = ""; return; }   // < 0,1°/s – nic
-            float cmd = Mathf.Clamp(-rdSign * wy * 10f, -0.4f, 0.4f);
+            float cmd = Mathf.Clamp(-rdSign * wy * 20f, -1f, 1f);   // ~3°/s → pełne wychylenie
             s.roll = Mathf.Clamp(s.roll + cmd, -1f, 1f);
             rdOn = true;
             RollDampInfo = "wygaszanie obrotu " + (wy * 57.3f).ToString("F1", Inv) + "°/s";
