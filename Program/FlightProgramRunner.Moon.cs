@@ -930,6 +930,20 @@ namespace RSSBalancer
                 blkStopPending = true;
                 return true;
             }
+            if (key == "minDv")
+            {
+                // 1.78.4: „minDv = <m/s>” – przed nieodwracalnym krokiem (odrzut nóg LK) sprawdź Δv statku (stock, próżnia).
+                // Lot LK 29.12 04:29: po lądowaniu z ~1070 m/s program odrzucił nogi i włączył MechJeba – PVG „Target unreachable”,
+                // LK został na Księżycu bez nóg. Za mało – stop z komunikatem, nic nie zostaje odrzucone.
+                double needDv = Num(val, 0), have; StockDeltaV.TotalVacFrom(0, out have);
+                if (have <= 0 || have >= needDv) { FlightLogger.Event("Program lotu: Δv " + have.ToString("F0", Inv) + " m/s (potrzeba " + needDv.ToString("F0", Inv) + ") – OK"); return true; }
+                string m = "Za mało Δv na ten etap: statek ma " + have.ToString("F0", Inv) + " m/s, potrzeba ok. " + needDv.ToString("F0", Inv) + " m/s – program zatrzymany, nic nie odrzucam.";
+                FlightLogger.Event("Program lotu: " + m);
+                ScreenMessages.PostScreenMessage(m, 12f, ScreenMessageStyle.UPPER_CENTER, Color.yellow);
+                LastMessage = m;
+                blkStopPending = true;
+                return true;
+            }
             if (key == "hibernate")
             {
                 // 1.72.2: rdzeń sondy w hibernacji (LK ma tylko baterie, RC-XS1 bierze 0,03 EC/s) – tylko z załogą na pokładzie

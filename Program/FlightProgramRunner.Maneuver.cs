@@ -177,6 +177,9 @@ namespace RSSBalancer
                 // pierścień „Separator.1p5” (0,08 t) 7 m od LK zatrzymał lądowanie i warp na „odejście” (RCS go nie odsunie).
                 double om = o.loaded ? o.GetTotalMass() : o.totalMass;
                 if (om < 0.5 && om < 0.03 * vessel.GetTotalMass()) continue;
+                // 1.78.4: na powierzchni nie przeszkadza – odłamek stojący na gruncie (nogi LK = stół startowy) blokował warp
+                // MechJeba przed startem z Księżyca (lot 29.12 04:29: „Warp zatrzymany – obok LK-3 Debris 1 m” co klatkę).
+                if (o.Landed && vessel.Landed) continue;
                 double d = (o.CoMD - vessel.CoMD).magnitude;
                 if (d < dist) { dist = d; near = o; }
             }
@@ -322,6 +325,7 @@ namespace RSSBalancer
         }
 
         /// <summary>Warp ręczny/inny przy statku obok – zatrzymaj, zanim do niego „wskoczymy” po wyjściu z warpa.</summary>
+        private Vessel warpNbLogged;
         private void WarpNeighbourGuard()
         {
             if (vessel == null || TimeWarp.CurrentRateIndex == 0 || TimeWarp.WarpMode != TimeWarp.Modes.HIGH) return;
@@ -330,7 +334,7 @@ namespace RSSBalancer
             {
                 TimeWarp.SetRate(0, true);
                 LastMessage += "\nWarp zatrzymany: obok jest „" + n.vesselName + "” (" + d.ToString("F0") + " m).";
-                FlightLogger.Event("Warp zatrzymany – obok „" + n.vesselName + "” " + d.ToString("F0", Inv) + " m");
+                if (n != warpNbLogged) { warpNbLogged = n; FlightLogger.Event("Warp zatrzymany – obok „" + n.vesselName + "” " + d.ToString("F0", Inv) + " m"); }
             }
         }
 
