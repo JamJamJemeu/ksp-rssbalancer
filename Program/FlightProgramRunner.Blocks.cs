@@ -47,6 +47,10 @@ namespace RSSBalancer
                 // 1.77: mjNode – do węzła MechJeba przyspiesza czas sam (Node Executor, autowarp). Osłona traktowała całe czekanie
                 // na węzeł jak impuls i zatrzymywała ten warp (N1, odlot do Księżyca 29.12: „Przyspieszenie zatrzymane: trwa impuls”
                 // na 23 min przed węzłem). Teraz impuls = ciąg > 0 albo < 60 s do najbliższego węzła.
+                // 1.77: lądowanie MechJeba – do punktu zejścia przyspiesza czas sam; impuls = dopiero przy ciągu
+                // (lot N1 29.12 03:05: osłona co chwilę zatrzymywała ten warp – „skakanie”)
+                if (blk.kind == "lwait") return false;        // 1.77: czekanie na start z powierzchni (etap 3) – sam przyspiesza czas, to nie impuls
+                if (blk.kind == "mjland" && vessel != null && vessel.ctrlState.mainThrottle < 0.01f && Agl() > 15000) return false;
                 if (blk.kind == "mjnode" && vessel != null && vessel.ctrlState.mainThrottle < 0.01f)
                 {
                     double nu = double.NaN;
