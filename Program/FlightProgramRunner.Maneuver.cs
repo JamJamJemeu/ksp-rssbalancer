@@ -173,6 +173,10 @@ namespace RSSBalancer
             foreach (Vessel o in FlightGlobals.VesselsLoaded)
             {
                 if (o == null || o == vessel || o.packed && !o.loaded) continue;
+                // 1.77: drobne odłamki (pierścień separatora, osłonki) pomijamy – < 0,5 t i < 3 % naszej masy. Lot N1 29.12:
+                // pierścień „Separator.1p5” (0,08 t) 7 m od LK zatrzymał lądowanie i warp na „odejście” (RCS go nie odsunie).
+                double om = o.loaded ? o.GetTotalMass() : o.totalMass;
+                if (om < 0.5 && om < 0.03 * vessel.GetTotalMass()) continue;
                 double d = (o.CoMD - vessel.CoMD).magnitude;
                 if (d < dist) { dist = d; near = o; }
             }
