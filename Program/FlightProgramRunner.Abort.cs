@@ -51,7 +51,7 @@ namespace RSSBalancer
             vessel = v;
             if (string.IsNullOrEmpty(mjDropPart)) { mjDropPart = @"^rn\.n1\.lk\.dec$"; mjDropIgnite = @"^rn\.lk\.rd858"; }   // bez programu: N1-L3 (LK)
             double now = Planetarium.GetUniversalTime();
-            abortT0 = now; abortBackup = false; abortIgnUT = double.NaN; abortExec = null;
+            abortT0 = now; abortBackup = false; abortBothOn = false; abortIgnUT = double.NaN; abortExec = null;
             if (TimeWarp.CurrentRateIndex > 0) TimeWarp.SetRate(0, true);
             double fL, mL, fD; List<ModuleEngines> dEng;
             bool hasDrop = DropSides(out fL, out mL, out fD, out dEng) && dEng.Count > 0;
@@ -66,9 +66,57 @@ namespace RSSBalancer
             else
             {
                 AbortPhase = AbortPh.Climb; abortIgnUT = now;
+                int ig = AbortIgniteBoth();
                 FlightInputHandler.state.mainThrottle = 1f;
-                AbortLog("PRZERWANIE LĄDOWANIA: " + Agl().ToString("F0", Inv) + " m, " + v.srfSpeed.ToString("F0", Inv) + " m/s – bez stopnia do odrzucenia, wznoszenie na obecnym silniku");
+                AbortLog("PRZERWANIE LĄDOWANIA: " + Agl().ToString("F0", Inv) + " m, " + v.srfSpeed.ToString("F0", Inv) + " m/s – oba silniki Bloku E (główny + zapasowy, zapalone " + ig + "), wznoszenie na orbitę");
             }
+        }
+
+        // 1.78: jak w planie L3 – przy przerwaniu zapalają się OBA silniki Bloku E (główny RD-858 i zapasowy RD-859);
+        // zapasowy gaśnie, gdy opadanie zatrzymane (pion > 0, > 1000 m) i główny daje ciąg. Gdy główny potem zgaśnie – zapasowy wraca.
+        public static string AbortBackupRx = @"^rn\.lk\.rd859";
+        bool abortBothOn;
+        public bool AbortBackupOn { get { return abortBothOn && AbortActive; } }
+        List<ModuleEngines> AbortEngines(string rx)
+        {
+            var r = new System.Text.RegularExpressions.Regex(rx, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var l = new List<ModuleEngines>();
+            foreach (Part p in vessel.parts) if (p != null && p.partInfo != null && r.IsMatch(p.partInfo.name)) l.AddRange(p.FindModulesImplementing<ModuleEngines>());
+            return l;
+        }
+        static double EngThrust(List<ModuleEngines> l) { double t = 0; foreach (ModuleEngines e in l) if (e.EngineIgnited && !e.flameout) t += e.finalThrust; return t; }
+        string MainRx { get { string ig = string.IsNullOrEmpty(mjDropIgnite) ? @"^rn\.lk\.rd858" : mjDropIgnite; int at = ig.IndexOf(" @", StringComparison.Ordinal); return (at >= 0 ? ig.Substring(0, at) : ig).Trim(); } }
+        int AbortIgniteBoth()
+        {
+            int n = PartsAct(mjDropIgnite, "ignite") + PartsAct(AbortBackupRx, "ignite");
+            foreach (ModuleEngines e in AbortEngines(MainRx)) e.thrustPercentage = 100f;
+            foreach (ModuleEngines e in AbortEngines(AbortBackupRx)) e.thrustPercentage = 100f;
+            abortBothOn = true; abortBackup = true;
+            return n;
+        }
+
+        /// <summary>1.78: po przerwaniu – przejście na LOK (jak w planie L3: LOK jest stroną aktywną spotkania).
+        /// Statek z kapsułą rn.lok.sa; daleko (poza zasięgiem fizyki) – zapis persistent i przełączenie jak z mapy.</summary>
+        public static string LokRx = @"^rn\.lok\.sa$";
+        public string SwitchToLok()
+        {
+            Vessel cur = FlightGlobals.ActiveVessel;
+            var rx = new System.Text.RegularExpressions.Regex(LokRx, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            Vessel lok = null;
+            foreach (Vessel o in FlightGlobals.Vessels)
+            {
+                if (o == null || o == cur || o.state == Vessel.State.DEAD) continue;
+                bool has = o.loaded ? o.parts.Exists(p => p != null && p.partInfo != null && rx.IsMatch(p.partInfo.name))
+                                    : o.protoVessel != null && o.protoVessel.protoPartSnapshots.Exists(pp => rx.IsMatch(pp.partName ?? ""));
+                if (has && (lok == null || cur != null && (o.GetWorldPos3D() - cur.GetWorldPos3D()).sqrMagnitude < (lok.GetWorldPos3D() - cur.GetWorldPos3D()).sqrMagnitude)) lok = o;
+            }
+            if (lok == null) return "Nie ma statku z kapsułą LOK.";
+            FlightLogger.Event("PRZERWANIE LĄDOWANIA: przejście na „" + lok.vesselName + "” – LOK dogania LK (program „etap 2c”)");
+            if (lok.loaded) { FlightGlobals.ForceSetActiveVessel(lok); return "Przełączono na " + lok.vesselName; }
+            int idx = FlightGlobals.Vessels.IndexOf(lok);
+            GamePersistence.SaveGame("persistent", HighLogic.SaveFolder, SaveMode.OVERWRITE);
+            FlightDriver.StartAndFocusVessel("persistent", idx);
+            return "Przełączam na " + lok.vesselName;
         }
 
         void AbortLog(string m) { AbortInfo = m; FlightLogger.Event(m); }
@@ -88,6 +136,7 @@ namespace RSSBalancer
                     {
                         double fL, mL, fD; List<ModuleEngines> dEng;
                         bool ok = DropSides(out fL, out mL, out fD, out dEng);
+                        foreach (ModuleEngines e in AbortEngines(AbortBackupRx)) fL += e.maxThrust;   // z zapasowym (oba silniki po odrzucie)
                         double gS = b.gravParameter / (b.Radius * b.Radius), aL = ok ? fL / mL - gS : 0, vs0 = vessel.verticalSpeed, agl0 = Agl();
                         bool dry = now > abortT0 + 2 && TotalThrust(vessel) < 0.01;
                         bool canLk = vs0 > 0 || aL > 0 && vs0 * vs0 <= 2 * aL * 0.85 * Math.Max(0, agl0 - 200);
@@ -106,22 +155,33 @@ namespace RSSBalancer
                     }
                     if (now < abortDropUT) return;
                     {
-                        int d = PartsAct(mjDropPart, "decouple"), ig = PartsAct(mjDropIgnite, "ignite");
+                        int d = PartsAct(mjDropPart, "decouple"), ig = AbortIgniteBoth();
                         FlightInputHandler.state.mainThrottle = 1f;
                         abortIgnUT = now; AbortPhase = AbortPh.Climb;
-                        AbortLog("ODRZUT stopnia hamującego (" + d + "), zapłon silnika lądownika (" + ig + ") – wznoszenie na orbitę ≥ " + AbortApKm.ToString("F0", Inv) + " km");
+                        AbortLog("ODRZUT stopnia hamującego (" + d + "), zapłon obu silników Bloku E (" + ig + ") – wznoszenie na orbitę ≥ " + AbortApKm.ToString("F0", Inv) + " km");
                     }
                     return;
                 }
                 case AbortPh.Climb:
                 {
-                    // silnik nie daje ciągu po 2 s – zapasowy (RD-859)
-                    if (!abortBackup && now > abortIgnUT + 2 && TotalThrust(vessel) < 0.01)
                     {
-                        abortBackup = true;
-                        int ig = PartsAct(@"^rn\.lk\.rd859", "ignite");
-                        AbortLog(ig > 0 ? "Silnik główny bez ciągu – ZAPASOWY RD-859 zapalony" : "Brak ciągu i brak silnika zapasowego!");
-                        if (ig == 0) { AbortPhase = AbortPh.Failed; return; }
+                        double aglB = Agl(), vsB = vessel.verticalSpeed;
+                        List<ModuleEngines> mainE = AbortEngines(MainRx), backE = AbortEngines(AbortBackupRx);
+                        double tMain = EngThrust(mainE);
+                        if (abortBothOn && now > abortIgnUT + 2 && vsB > 0 && aglB > 1000 && tMain > 0.01 && backE.Count > 0)
+                        {
+                            foreach (ModuleEngines e in backE) if (e.EngineIgnited) e.Shutdown();
+                            abortBothOn = false;
+                            AbortLog("Opadanie zatrzymane, silnik główny pracuje – ZAPASOWY RD-859 wyłączony (" + aglB.ToString("F0", Inv) + " m)");
+                        }
+                        else if (!abortBothOn && now > abortIgnUT + 2 && tMain < 0.01 && backE.Count > 0 && EngThrust(backE) < 0.01)
+                        {
+                            foreach (ModuleEngines e in backE) { e.thrustPercentage = 100f; if (!e.EngineIgnited) e.Activate(); }
+                            abortBothOn = true; abortIgnUT = now;
+                            AbortLog("Silnik główny bez ciągu – ZAPASOWY RD-859 ponownie zapalony");
+                        }
+                        if (now > abortIgnUT + 2 && TotalThrust(vessel) < 0.01 && mainE.Count + backE.Count == 0)
+                        { AbortPhase = AbortPh.Failed; AbortLog("Brak ciągu i brak silników Bloku E!"); return; }
                     }
                     Vector3d up = (vessel.CoMD - b.position).normalized, vo = vessel.obt_velocity;
                     double vs = Vector3d.Dot(vo, up);

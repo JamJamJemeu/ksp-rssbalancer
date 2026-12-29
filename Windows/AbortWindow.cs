@@ -101,9 +101,10 @@ namespace RSSBalancer
 
             bool blink = (Time.realtimeSinceStartup % 1f) < 0.5f;
             bool active = run.AbortActive;
-            Lamp(22, 108, run.LandingActive, false, L("ПОСАДКА", "LĄDOWANIE"));
-            Lamp(130, 108, run.BrakeStageAttached, false, L("БЛОК Д", "BLOK D"));
-            Lamp(238, 108, active && blink, true, L("АВАРИЯ", "AWARIA"));
+            Lamp(20, 108, run.LandingActive, false, L("ПОСАДКА", "LĄDOW."), 62);
+            Lamp(104, 108, run.BrakeStageAttached, false, L("БЛОК Д", "BLOK D"), 62);
+            Lamp(188, 108, run.AbortBackupOn, true, L("РЕЗЕРВ", "ZAPAS."), 62);
+            Lamp(272, 108, active && blink, true, L("АВАРИЯ", "AWARIA"), 62);
 
             // przycisk awaryjny pod osłoną
             Rect btn = new Rect(16, 136, W - 32, 62);
@@ -111,7 +112,9 @@ namespace RSSBalancer
             if (active || run.AbortPhase == FlightProgramRunner.AbortPh.Done)
             {
                 GUI.DrawTexture(btn, redOn);
-                GUI.Label(btn, active ? L("АВАРИЙНЫЙ ВЗЛЁТ — ВЫПОЛНЯЕТСЯ", "AWARYJNY START – W TOKU") : L("НА ОРБИТЕ", "NA ORBICIE"), sBig);
+                GUI.Label(btn, active ? L("АВАРИЙНЫЙ ВЗЛЁТ — ВЫПОЛНЯЕТСЯ", "AWARYJNY START – W TOKU")
+                                      : L("НА ОРБИТЕ — ПЕРЕЙТИ НА ЛОК", "NA ORBICIE – PRZEJDŹ NA LOK") + "\n" + L("(ЛОК догоняет ЛК: программа «этап 2c»)", "(LOK dogania LK: program „etap 2c”)"), sBig);
+                if (!active && GUI.Button(btn, "", GUIStyle.none)) run.AbortInfo = run.SwitchToLok();
             }
             else if (!open)
             {
@@ -154,11 +157,11 @@ namespace RSSBalancer
             }
         }
 
-        private void Lamp(float x, float y, bool on, bool amber, string label)
+        private void Lamp(float x, float y, bool on, bool amber, string label, float lw = 90)
         {
             Texture2D tex = !on ? SovietSkin.LampOff : amber ? SovietSkin.LampAmber : SovietSkin.LampGreen;
             GUI.DrawTexture(new Rect(x - 4, y - 4, 26, 26), tex);
-            SovietSkin.Printed(new Rect(x + 22, y, 90, 18), label, sLamp);
+            SovietSkin.Printed(new Rect(x + 22, y, lw, 18), label, sLamp);
         }
     }
 
