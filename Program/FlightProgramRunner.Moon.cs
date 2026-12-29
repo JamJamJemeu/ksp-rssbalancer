@@ -473,6 +473,17 @@ namespace RSSBalancer
             }
             double agl = Agl();
             RendezvousInfo = blk.name + ": " + agl.ToString("F0", Inv) + " m nad gruntem, " + vessel.srfSpeed.ToString("F0", Inv) + " m/s";
+            // 1.78.1: MechJeb (LowDeorbitBurn) przyspiesza czas do punktu zejścia tylko przy prędkości kątowej < 0,001 rad/s,
+            // a resztkowego obrotu wokół osi podłużnej sam nie wygasza (lot LK 29.12 04:08: 1,9°/s po wyjściu z warpu – MechJeb
+            // czekał na ×1 do punktu zejścia, ~1 h). Krótki warp na szynach zeruje obrót, dalej MechJeb przyspiesza sam.
+            if (vessel.ctrlState.mainThrottle < 0.01f && agl > 15000 && TimeWarp.CurrentRateIndex == 0 && vessel.angularVelocity.magnitude >= 0.001
+                && now > mjSpinNudgeUT + 15 && now > mjExecSince + 10 && MjLandWaiting())
+            {
+                mjSpinNudgeUT = now;
+                TimeWarp.fetch.Mode = TimeWarp.Modes.HIGH;
+                TimeWarp.SetRate(1, true);
+                RdvLog(blk.name + ": statek obraca się (" + (vessel.angularVelocity.magnitude * 180 / Math.PI).ToString("F1", Inv) + "°/s) – MechJeb nie przyspiesza czasu; krótki warp zeruje obrót");
+            }
             // 1.77: odrzut tylko wtedy, gdy lądownik na własnym silniku zdąży wyhamować: v² ≤ 2·a·0,85·(wys − 300 m),
             // a = ciąg silników lądownika / jego masa − g. Wcześniej „< 80 m/s poniżej 3 km albo najpóźniej na 1 km” – offline (N1, LK
             // 5,6 t, RD-858 17–20 kN, netto ~1,4–2 m/s²): MechJeb schodzi profilem liczonym z dużego ciągu Bloku D, przy 1 km ma ~90 m/s,
@@ -545,6 +556,28 @@ namespace RSSBalancer
 
         /// <summary>Czynność na częściach pasujących do regex: decouple (odłączacze), ignite (zapłon silników), chute (spadochrony).</summary>
         bool mjCapLogged; double mjFeasLogUT = double.NaN;
+        double mjSpinNudgeUT = double.NegativeInfinity;
+
+        /// <summary>MechJeb Landing czeka na punkt zejścia (krok DeorbitBurn/LowDeorbitBurn, impuls jeszcze nie wyzwolony).</summary>
+        bool MjLandWaiting()
+        {
+            try
+            {
+                if (mjLandMod == null) return false;
+                object step = null;
+                for (Type t = mjLandMod.GetType(); t != null && step == null; t = t.BaseType)
+                    foreach (FieldInfo f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                    {
+                        Type ft = f.FieldType; bool isStep = false;
+                        for (Type q = ft; q != null; q = q.BaseType) if (q.Name == "AutopilotStep") { isStep = true; break; }
+                        if (isStep) { step = f.GetValue(mjLandMod); if (step != null) break; }
+                    }
+                if (step == null || !step.GetType().Name.EndsWith("DeorbitBurn")) return false;
+                FieldInfo trg = step.GetType().GetField("_deorbitBurnTriggered", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                return trg != null && !(bool)trg.GetValue(step);
+            }
+            catch { return false; }
+        }
 
         /// <summary>1.77: podział statku na odłączniku mjDropPart: strona z silnikami mjDropIgnite (lądownik) – ich ciąg [kN] i masa [t];
         /// druga strona (stopień hamujący) – ciąg jej silników i lista tych silników.</summary>
