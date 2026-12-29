@@ -167,7 +167,8 @@ namespace RSSBalancer
                 al.RemoveAll(kv => kv[0] == "OptimizeStageFlag");
                 al.Add(new[] { "OptimizeStageFlag", "True" }); al.Add(new[] { "OptimizeStageInternal", opt.ToString(Inv) });
                 asc = al.ToArray();
-                rep.Add("Ciało bez atmosfery: PVG z wolnym czasem pracy stopnia " + opt + " (wyłączy silnik na orbicie, bez marnowania Δv)");
+                string on = "Ciało bez atmosfery: PVG z wolnym czasem pracy stopnia " + opt + " (wyłączy silnik na orbicie, bez marnowania Δv)";
+                rep.Add(on); FlightLogger.Event("Start na orbitę: " + on);
             }
             string[][] thr = { new[] { "LimitAcceleration", "True" }, new[] { "MaxAcceleration", Tun.S("ao.maxAccel") } };
             string[][] stg = { new[] { "AutostageLimit", aoLastStage.ToString(Inv) } };
