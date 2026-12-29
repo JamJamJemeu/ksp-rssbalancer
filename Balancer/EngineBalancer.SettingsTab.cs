@@ -34,6 +34,8 @@ namespace RSSBalancer
             }
             bool cdw = Check(CountdownWindow.Show, "Pulpit odliczania – na co program czeka i ile zostało (start, impuls, wejście w atmosferę)");
             if (cdw != CountdownWindow.Show) CountdownWindow.Show = cdw;
+            bool abw = Check(AbortWindow.ManualShow, "Pulpit przerwania lądowania «ПРЕРЫВАНИЕ ПОСАДКИ» – grzybek pod osłoną (sam się pokazuje < 10 km nad ciałem bez atmosfery przy opadaniu)");
+            if (abw != AbortWindow.ManualShow) AbortWindow.ManualShow = abw;
             bool dks = Check(DockingScreen.Show, "Pulpit zbliżenia «КУРС» – kamera portu z celownikiem ВСК, Д / Д', kąty (sam się pokazuje przy celu < 20 km)");
             if (dks != DockingScreen.Show) DockingScreen.Show = dks;
             bool tmp = Check(TrackMap.Show, "Mapa ЦУП – trasa celu, okno startowe, łuk wynoszenia, НИП-y, dzień/noc; przycisk „УСКОР. К ОКНУ” = sam warp do okna");

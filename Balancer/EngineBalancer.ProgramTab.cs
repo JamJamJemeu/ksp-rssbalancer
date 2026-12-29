@@ -395,7 +395,6 @@ namespace RSSBalancer
             BeginSection("Lądowanie");
             // 1.77: miejsce lądowania misji (Księżyc / inne ciało) – wybrane na starcie albo tutaj; zmiana = przeliczenie Δv
             // 1.77: pulpit przerwania lądowania (sam się pokazuje < 10 km nad ciałem bez atmosfery przy opadaniu)
-            if (GUILayout.Button(AbortWindow.ManualShow ? "Ukryj pulpit przerwania lądowania" : "Pulpit przerwania lądowania (ПРЕРЫВАНИЕ ПОСАДКИ)")) AbortWindow.ManualShow = !AbortWindow.ManualShow;
             GUILayout.BeginHorizontal();
             GUILayout.Label("Lądowanie poza Ziemią: " + RssbLandingScenario.Describe());
             if (GUILayout.Button("Zmień / sprawdź", GUILayout.Width(120f)))

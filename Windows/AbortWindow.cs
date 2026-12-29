@@ -7,20 +7,21 @@ namespace RSSBalancer
     /// <summary>
     /// 1.77: pulpit „ПРЕРЫВАНИЕ ПОСАДКИ” w stylu radzieckim (blacha, liczniki bębenkowe, lampki, bursztynowa taśma).
     /// Sam się pokazuje, gdy statek schodzi nad ciałem bez atmosfery niżej niż 10 km (albo trwa lądowanie programu);
-    /// ręcznie: zakładka Program → „Pulpit przerwania lądowania”. Przycisk awaryjny pod żółto-czarną osłoną:
+    /// ręcznie: zakładka Ustawienia → „Pulpit przerwania lądowania”. 1.78.3: okrągły grzybkowy przycisk w stalowej oprawie
+    /// pod okrągłą, zawiasową osłoną w żółto-czarne pasy (jak na radzieckich pulpitach), tabliczka z napisem pod spodem. Przycisk awaryjny pod żółto-czarną osłoną:
     /// 1. kliknięcie – podniesienie osłony (opada sama po 5 s), 2. kliknięcie – „АВАРИЙНЫЙ ВЗЛЁТ” (FlightProgramRunner.StartAbort).
     /// </summary>
     [KSPAddon(KSPAddon.Startup.Flight, false)]
     public class AbortWindow : MonoBehaviour
     {
         private const int WindowId = 0x52535356;
-        private const float W = 360f, H = 300f;
+        private const float W = 360f, H = 400f;
         private static readonly WindowPrefs P = new WindowPrefs("Przerwanie lądowania", "abort.cfg", new Rect(760, 90, W, H), false);
         public static bool ManualShow;
         private GUIStyle sWin, sPlate, sCap, sDrum, sUnit, sAmber, sLamp, sBtn, sBig;
         private bool styled;
         private float coverOpenUntil = -1f;
-        private static Texture2D red, redOn, stripes;
+        private static Texture2D red, redOn, stripes, bezel, btnRed, btnRedOn, btnGreen, coverTex, hinge;
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         private static bool Ru { get { return BalancerSettings.TelemetryRussian; } }
         private static string L(string ru, string pl) { return Ru ? ru : pl; }
@@ -69,6 +70,52 @@ namespace RSSBalancer
             for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++)
                 stripes.SetPixel(x, y, ((x + y) / 10) % 2 == 0 ? new Color(0.90f, 0.72f, 0.08f) : new Color(0.08f, 0.08f, 0.07f));
             stripes.Apply();
+            // oprawa: stalowy pierścień z rowkiem
+            bezel = Disc(128, (r, x, y) =>
+            {
+                float sh = 0.5f + 0.35f * (-x - y) * 0.7f;           // światło z lewej góry
+                Color steel = new Color(0.42f, 0.44f, 0.45f) * (0.75f + 0.5f * sh);
+                if (r > 0.93f) steel *= 0.55f;                        // ciemny brzeg
+                else if (r > 0.80f && r < 0.84f) steel *= 0.5f;       // rowek
+                else if (r < 0.78f) steel = new Color(0.10f, 0.10f, 0.10f);   // gniazdo przycisku
+                steel.a = 1f; return steel;
+            });
+            System.Func<Color, Color, System.Func<float, float, float, Color>> mushroom = (c, edge) => (r, x, y) =>
+            {
+                float hl = Mathf.Clamp01(1f - Vector2.Distance(new Vector2(x, y), new Vector2(-0.35f, -0.35f)) * 1.6f);
+                Color col = Color.Lerp(c, edge, Mathf.Clamp01((r - 0.55f) / 0.45f));
+                col = Color.Lerp(col, Color.white, hl * hl * 0.55f);
+                if (r > 0.95f) col *= 0.6f;
+                col.a = 1f; return col;
+            };
+            btnRed = Disc(128, mushroom(new Color(0.62f, 0.06f, 0.04f), new Color(0.30f, 0.02f, 0.01f)));
+            btnRedOn = Disc(128, mushroom(new Color(1.00f, 0.22f, 0.12f), new Color(0.65f, 0.08f, 0.04f)));
+            btnGreen = Disc(128, mushroom(new Color(0.20f, 0.62f, 0.22f), new Color(0.06f, 0.28f, 0.08f)));
+            // osłona: okrągła, żółto-czarne pasy, ciemny obrzeże
+            coverTex = Disc(128, (r, x, y) =>
+            {
+                Color c = (Mathf.FloorToInt((x + y + 4f) * 4.2f) % 2 == 0) ? new Color(0.92f, 0.74f, 0.10f) : new Color(0.09f, 0.09f, 0.08f);
+                float sh = 0.85f + 0.25f * (-x - y) * 0.5f;
+                c *= sh;
+                if (r > 0.92f) c = new Color(0.20f, 0.20f, 0.19f) * (0.8f + 0.3f * (-y));
+                c.a = 1f; return c;
+            });
+            hinge = Solid(new Color(0.55f, 0.56f, 0.56f), new Color(0.25f, 0.25f, 0.25f));
+        }
+
+        /// <summary>Okrągła tekstura z gładkim brzegiem: f(r, x, y), r = 0..1 od środka, x/y = −1..1 (y w dół).</summary>
+        private static Texture2D Disc(int n, System.Func<float, float, float, Color> f)
+        {
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false);
+            for (int j = 0; j < n; j++) for (int i = 0; i < n; i++)
+            {
+                float x = (i + 0.5f) / n * 2f - 1f, y = 1f - (j + 0.5f) / n * 2f;   // Unity: j = 0 na dole
+                float r = Mathf.Sqrt(x * x + y * y);
+                Color c = r <= 1f ? f(r, x, -y) : Color.clear;
+                c.a *= Mathf.Clamp01((1f - r) * n * 0.5f);
+                t.SetPixel(i, j, c);
+            }
+            t.Apply(); t.wrapMode = TextureWrapMode.Clamp; return t;
         }
 
         private static Texture2D Solid(Color c, Color edge)
@@ -106,32 +153,53 @@ namespace RSSBalancer
             Lamp(188, 108, run.AbortBackupOn, true, L("РЕЗЕРВ", "ZAPAS."), 62);
             Lamp(272, 108, active && blink, true, L("АВАРИЯ", "AWARIA"), 62);
 
-            // przycisk awaryjny pod osłoną
-            Rect btn = new Rect(16, 136, W - 32, 62);
+            // przycisk awaryjny: okrągły grzybek w stalowej oprawie pod okrągłą osłoną na zawiasie
+            const float D = 120f;
+            float cx = W / 2f, cy = 214f;
+            Rect bez = new Rect(cx - D / 2f, cy - D / 2f, D, D);
+            Rect knob = new Rect(cx - D * 0.36f, cy - D * 0.36f, D * 0.72f, D * 0.72f);
+            Rect plateR = new Rect(cx - 130f, cy + D / 2f + 8f, 260f, 24f);
+            Draw.Screw(bez.x - 18, bez.y + 4); Draw.Screw(bez.xMax + 6, bez.y + 4);
+            Draw.Screw(bez.x - 18, bez.yMax - 16); Draw.Screw(bez.xMax + 6, bez.yMax - 16);
+            GUI.DrawTexture(bez, bezel);
             bool open = Time.realtimeSinceStartup < coverOpenUntil;
-            if (active || run.AbortPhase == FlightProgramRunner.AbortPh.Done)
+            bool done = run.AbortPhase == FlightProgramRunner.AbortPh.Done;
+            GUIStyle plateTxt = sPlate.Clone(TextAnchor.MiddleCenter);
+            if (active || done)
             {
-                GUI.DrawTexture(btn, redOn);
-                GUI.Label(btn, active ? L("АВАРИЙНЫЙ ВЗЛЁТ — ВЫПОЛНЯЕТСЯ", "AWARYJNY START – W TOKU")
-                                      : L("НА ОРБИТЕ — ПЕРЕЙТИ НА ЛОК", "NA ORBICIE – PRZEJDŹ NA LOK") + "\n" + L("(ЛОК догоняет ЛК: программа «этап 2c»)", "(LOK dogania LK: program „etap 2c”)"), sBig);
-                if (!active && GUI.Button(btn, "", GUIStyle.none)) run.AbortInfo = run.SwitchToLok();
+                GUI.DrawTexture(knob, done ? btnGreen : (blink ? btnRedOn : btnRed));
+                // osłona podniesiona (widok z boku – spłaszczona elipsa nad oprawą) + zawias
+                GUI.DrawTexture(new Rect(cx - D / 2f, bez.y - 30f, D, 26f), coverTex);
+                GUI.DrawTexture(new Rect(cx - 22f, bez.y - 6f, 44f, 8f), hinge);
+                GUI.DrawTexture(plateR, SovietSkin.Plate);
+                if (active) GUI.Label(plateR, L("АВАРИЙНЫЙ ВЗЛЁТ — ВЫПОЛНЯЕТСЯ", "AWARYJNY START – W TOKU"), plateTxt);
+                else
+                {
+                    GUI.Label(plateR, L("НА ОРБИТЕ — ПЕРЕЙТИ НА ЛОК ▶", "NA ORBICIE – PRZEJDŹ NA LOK ▶"), plateTxt);
+                    if (GUI.Button(plateR, "", GUIStyle.none) || GUI.Button(knob, "", GUIStyle.none)) run.AbortInfo = run.SwitchToLok();
+                }
             }
             else if (!open)
             {
-                GUI.DrawTexture(btn, stripes);
-                GUI.DrawTexture(new Rect(btn.x + 50, btn.y + 16, btn.width - 100, 30), SovietSkin.Plate);
-                GUI.Label(new Rect(btn.x + 50, btn.y + 16, btn.width - 100, 30), L("ОТКРЫТЬ КРЫШКУ", "PODNIEŚ OSŁONĘ"), sPlate.Clone(TextAnchor.MiddleCenter));
-                if (GUI.Button(btn, "", GUIStyle.none)) coverOpenUntil = Time.realtimeSinceStartup + 5f;
+                GUI.DrawTexture(knob, btnRed);
+                GUI.DrawTexture(new Rect(cx - D * 0.47f, cy - D * 0.47f, D * 0.94f, D * 0.94f), coverTex);   // osłona zamknięta
+                GUI.DrawTexture(new Rect(cx - 22f, bez.y - 2f, 44f, 8f), hinge);
+                GUI.DrawTexture(plateR, SovietSkin.Plate);
+                GUI.Label(plateR, L("ОТКРЫТЬ КРЫШКУ  ·  АВАРИЙНЫЙ ВЗЛЁТ", "PODNIEŚ OSŁONĘ  ·  AWARYJNY START"), plateTxt);
+                if (GUI.Button(bez, "", GUIStyle.none)) coverOpenUntil = Time.realtimeSinceStartup + 5f;
             }
             else
             {
-                GUI.DrawTexture(btn, blink ? redOn : red);
-                GUI.Label(btn, L("АВАРИЙНЫЙ ВЗЛЁТ", "AWARYJNY START NA ORBITĘ") + "\n" + L("(крышка закроется через ", "(osłona opadnie za ") + Mathf.CeilToInt(coverOpenUntil - Time.realtimeSinceStartup) + " s)", sBig);
-                if (GUI.Button(btn, "", GUIStyle.none)) { coverOpenUntil = -1f; run.StartAbort(); }
+                GUI.DrawTexture(knob, blink ? btnRedOn : btnRed);
+                GUI.DrawTexture(new Rect(cx - D / 2f, bez.y - 30f, D, 26f), coverTex);
+                GUI.DrawTexture(new Rect(cx - 22f, bez.y - 6f, 44f, 8f), hinge);
+                GUI.DrawTexture(plateR, SovietSkin.Plate);
+                GUI.Label(plateR, L("АВАРИЙНЫЙ ВЗЛЁТ", "AWARYJNY START") + "  (" + Mathf.CeilToInt(coverOpenUntil - Time.realtimeSinceStartup) + " s)", plateTxt);
+                if (GUI.Button(knob, "", GUIStyle.none)) { coverOpenUntil = -1f; run.StartAbort(); }
             }
 
             // taśma
-            Rect amb = new Rect(16, 210, W - 32, 74);
+            Rect amb = new Rect(16, 312, W - 32, 74);
             GUI.DrawTexture(amb, SovietSkin.Amber);
             string l1 = active || run.AbortPhase == FlightProgramRunner.AbortPh.Done || run.AbortPhase == FlightProgramRunner.AbortPh.Failed ? run.AbortInfo :
                         L("ОРБИТА ПОСЛЕ ПРЕРЫВАНИЯ: ", "ORBITA PO PRZERWANIU: ") + FlightProgramRunner.AbortApKm.ToString("F0", Inv) + " km";
